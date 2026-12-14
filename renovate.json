@@ -1,0 +1,33 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:best-practices",
+    ":semanticCommits",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "rangeStrategy": "pin",
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["before 6am on monday"]
+  },
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "minimumReleaseAge": null,
+    "labels": ["security"]
+  },
+  "packageRules": [
+    { "matchManagers": ["npm"], "minimumReleaseAge": "3 days" },
+    {
+      "matchManagers": ["gomod"],
+      "minimumReleaseAge": "1 day",
+      "postUpdateOptions": ["gomodTidy"]
+    },
+    {
+      "matchUpdateTypes": ["patch", "minor"],
+      "matchCurrentVersion": "!/^0/",
+      "automerge": true
+    },
+    { "matchUpdateTypes": ["major"], "automerge": false, "labels": ["major"] },
+    { "matchManagers": ["github-actions"], "automerge": true }
+  ]
+}

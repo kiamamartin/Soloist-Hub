@@ -1,0 +1,104 @@
+# CI skeleton (M0). Mirrors `make lint test sec` locally; see docs/milestones.md.
+# Actions pinned by full SHA (Renovate keeps them current). Permissions default
+# to none; each job grants only what it needs (docs/dependencies_and_plugins.md §6).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go build, vet, staticcheck, govulncheck
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install pinned tools
+        run: |
+          set -euo pipefail
+          source tools/versions.env
+          go install "mvdan.cc/gofumpt@${GOFUMPT_VERSION}"
+          go install "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}"
+          go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+      - name: gofumpt
+        run: gofumpt -l -d .
+      - name: go vet + staticcheck
+        run: |
+          go vet ./...
+          staticcheck ./...
+      - name: Build (empty main is enough for M0)
+        run: go build ./...
+      - name: Tests (race; needs cgo — shipped binary stays CGO_ENABLED=0)
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race ./...
+      - name: govulncheck
+        run: govulncheck ./...
+
+  web:
+    name: Web lint, check, test, build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Bun pinned in tools/versions.env (BUN_VERSION); keep in sync.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - name: Install (frozen lockfile)
+        working-directory: web
+        run: bun install --frozen-lockfile
+      - name: Lint
+        working-directory: web
+        run: bun run lint
+      - name: Typecheck
+        working-directory: web
+        run: bun run check
+      - name: Unit tests
+        working-directory: web
+        run: bun run test
+      - name: Build
+        working-directory: web
+        run: bun run build
+      - name: Bun audit (high+)
+        working-directory: web
+        run: bun audit --audit-level=high
+
+  secrets:
+    name: gitleaks + osv-scanner
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install pinned scanners
+        run: |
+          set -euo pipefail
+          source tools/versions.env
+          go install "github.com/zricethezav/gitleaks/v8@${GITLEAKS_VERSION}"
+          go install "github.com/google/osv-scanner/v2/cmd/osv-scanner@${OSV_SCANNER_VERSION}"
+          echo "$HOME/go/bin" >> "$GITHUB_PATH"
+      - name: gitleaks
+        run: gitleaks detect --no-banner --redact --source .
+      - name: osv-scanner
+        run: osv-scanner scan source --config osv-scanner.toml -r .

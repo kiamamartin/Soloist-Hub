@@ -1,0 +1,40 @@
+# Soloist daemon — user unit. See docs/security.md §6 and docs/milestones.md (M0).
+#
+# Before enabling:
+#   1. Download soloist_release_x86_64.tar.gz from developer.spotify.com in a
+#      browser (never script the download — AGENTS.md hard rule 6), then run
+#      scripts/verify-soloist.sh and scripts/verify-soloist.sh --install.
+#   2. Create ~/.config/soloist/soloist.env (mode 0600) containing:
+#        SOLOIST_API_KEY=spak_…
+#      Prefer:  install -d -m700 ~/.config/soloist; read -rs KEY; printf...
+#      Never paste the key into git, shell history, logs or chat.
+#   3. Replace REPLACE-ME-soloist-device-name below with the device name you
+#      want to see in Spotify apps.
+#   4. systemctl --user daemon-reload && systemctl --user enable --now soloist
+
+[Unit]
+Description=Spotify Soloist daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/soloist -n "REPLACE-ME-soloist-device-name" -k ${SOLOIST_API_KEY} -w 127.0.0.1:9090
+EnvironmentFile=%h/.config/soloist/soloist.env
+Restart=on-failure
+# Exit 10 = expired build (90-day lifetime): stop and alert, don't loop.
+RestartPreventExitStatus=10
+# Sandboxing (docs/security.md §6). User units support fewer options than
+# system units; verify with: systemd-analyze --user security soloist
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.local/share/soloist %h/.cache/soloist
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+LockPersonality=yes
+# MemoryDenyWriteExecute=no: test before enabling; JITs may need W^X off.
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=default.target

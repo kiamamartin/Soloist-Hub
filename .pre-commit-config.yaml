@@ -1,0 +1,27 @@
+# Pre-commit hooks — enable with: pre-commit install
+# See docs/dependencies_and_plugins.md §7. Versions pinned; Renovate bumps them.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/mvdan/gofumpt
+    rev: v0.12.0
+    hooks:
+      - id: gofumpt
+  - repo: https://github.com/pre-commit/mirrors-prettier
+    rev: v3.10.2
+    hooks:
+      - id: prettier
+        types_or: [javascript, typescript, json, yaml, toml]
+        additional_dependencies:
+          - prettier-plugin-svelte@4.2.0
+          - svelte@5.60.2
+  - repo: local
+    hooks:
+      - id: go-mod-verify
+        name: go mod verify
+        entry: bash -c 'go mod verify'
+        language: system
+        types: [go]
+        pass_filenames: false
