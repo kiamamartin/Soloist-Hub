@@ -27,6 +27,7 @@ RestartPreventExitStatus=10
 # Sandboxing (docs/security.md §6). User units support fewer options than
 # system units; verify with: systemd-analyze --user security soloist
 NoNewPrivileges=yes
+UMask=0077
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only

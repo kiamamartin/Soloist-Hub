@@ -25,7 +25,9 @@ Notes/deviations:
 - `typescript` pinned to 6.0.3 (not 7.0.2): TS 7 breaks `svelte-check` and
   `typescript-eslint` (verified locally). Renovate will re-propose 7.x when
   tooling supports it.
-- Live M0 exit checks (`systemctl --user status soloist` healthy,
-  `soloist ctl … now --json`, device in Spotify app) are pending the owner
-  placing the Soloist binary + 0600 key env file — see
-  `deploy/systemd/README.md`.
+- Live M0 checks verified 2026-12-14: Soloist 2.0.0.27 (hash logged via
+  `scripts/verify-soloist.sh`), `soloist.service` enabled + active on
+  `127.0.0.1:9090`, `soloist ctl -w 127.0.0.1:9090 now --json` returns live
+  playback state. Sandbox score baseline: 8.0 EXPOSED (user-unit limits;
+  see `docs/security.md` §6). Remaining owner checks: device visible in
+  the Spotify app, survival across reboot.
