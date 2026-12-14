@@ -1,0 +1,16 @@
+# golangci-lint (v2) — fast linters only; staticcheck/gofumpt run via `make lint`
+# too, but keep them here so editors agree. See docs/dependencies_and_plugins.md §4.
+version: "2"
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - ineffassign
+    - unused
+  settings:
+    errcheck:
+      check-type-assertions: true
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

@@ -1,0 +1,25 @@
+# Build output
+/bin/
+*.test
+coverage.out
+
+# Frontend
+web/node_modules/
+web/dist/*
+!web/dist/.gitkeep
+
+# Local data & secrets — never commit (AGENTS.md hard rule 2)
+.env
+.env.*
+*.db
+*.db-shm
+*.db-wal
+tls/
+*.pem
+*.key
+*.p12
+soloist.env
+soloist-hashes.log
+
+# Tooling
+.cache/
