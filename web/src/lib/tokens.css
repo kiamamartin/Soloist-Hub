@@ -1,0 +1,29 @@
+/* Design tokens — docs/ui.md §2. Colour values only in M0; components in M4. */
+:root {
+  --bg-0: #0b0b0c;
+  --bg-1: #121214;
+  --bg-2: #1c1c1f;
+  --bg-3: #2a2a2e;
+  --fg-0: #ffffff;
+  --fg-1: #b3b3b8;
+  --fg-2: #6e6e76;
+  --accent: #1ed760;
+  --spotlight: #f5c451;
+  --warn: #ffb020;
+  --danger: #ff4d5e;
+  --info: #5aa9ff;
+
+  --font-sans: "Figtree", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --radius-card: 8px;
+  --radius-input: 4px;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg-0);
+  color: var(--fg-0);
+  font-family: var(--font-sans);
+}
