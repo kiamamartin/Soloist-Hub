@@ -1,6 +1,6 @@
 // Command soloist-hub is the only intended client of the local Soloist daemon.
 //
-// Further subcommands land per milestone: doctor (M6). See docs/milestones.md.
+// See docs/architecture.md.
 package main
 
 import (
@@ -43,6 +43,8 @@ func run(args []string) error {
 		return runPair(os.Stdout, clock.Real{}, args[1:])
 	case "cert":
 		return runCert(os.Stdout, clock.Real{}, args[1:])
+	case "doctor":
+		return runDoctor(os.Stdout, clock.Real{}, args[1:])
 	case "history":
 		return runHistory(os.Stdout, args[1:])
 	case "stats":
@@ -63,7 +65,10 @@ Usage:
   soloist-hub --help
   soloist-hub watch [--ws 127.0.0.1:9090]        live view of playback
   soloist-hub serve [--ws 127.0.0.1:9090]        record history, run the HTTPS gateway
+  soloist-hub doctor [--notify]                  check this installation
   soloist-hub cert init                          create the gateway's TLS certificate
+  soloist-hub cert issue --name N [--out F.p12]  client certificate, for admin from another device
+  soloist-hub cert list | cert revoke ID
   soloist-hub token create --name N [--scopes read] [--days 0]
   soloist-hub token list | token revoke ID
   soloist-hub pair --name N [--scopes read]      one-time login code
@@ -74,7 +79,7 @@ Usage:
 
 Scopes: read, control, volume, search, admin (comma separated).
 Every command except watch accepts --db PATH
-(default ~/.local/share/soloist-hub/hub.db); serve and cert accept
+(default ~/.local/share/soloist-hub/hub.db); serve, doctor and cert init accept
 --config PATH (default ~/.config/soloist-hub/config.toml).
 `)
 }

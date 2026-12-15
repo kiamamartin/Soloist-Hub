@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/netip"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -15,7 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-// Config is the hub configuration. It holds no secrets.
+// Config is the hub configuration.
 type Config struct {
 	// Listen is the gateway address; loopback unless LAN access is wanted.
 	Listen string `toml:"listen"`
@@ -27,6 +28,9 @@ type Config struct {
 	// SpotifyClientID enables search. It identifies an app in Spotify's
 	// developer dashboard and is not a secret.
 	SpotifyClientID string `toml:"spotify_client_id"`
+	// NtfyURL is an ntfy topic for `doctor --notify`. Anyone who knows it can
+	// read the alerts, so it is never printed.
+	NtfyURL string `toml:"ntfy_url"`
 }
 
 var clientID = regexp.MustCompile(`^[0-9A-Za-z]{32}$`)
@@ -49,6 +53,11 @@ func Load(path string) (Config, error) {
 	}
 	if c.SpotifyClientID != "" && !clientID.MatchString(c.SpotifyClientID) {
 		return Config{}, errors.New("config: spotify_client_id must be 32 letters and digits")
+	}
+	if c.NtfyURL != "" {
+		if u, err := url.Parse(c.NtfyURL); err != nil || u.Scheme != "https" || u.Host == "" || len(u.Path) < 2 {
+			return Config{}, errors.New("config: ntfy_url must look like https://ntfy.sh/your-topic")
+		}
 	}
 	if _, err := netip.ParseAddrPort(c.Listen); err != nil {
 		return Config{}, fmt.Errorf("config: listen must be IP:PORT: %w", err)

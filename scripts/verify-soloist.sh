@@ -67,6 +67,8 @@ case "$PATH_TO_CHECK" in
       install -d -m 755 "$HOME/.local/bin"
       install -m 755 "$tmp/soloist" "$HOME/.local/bin/soloist"
       echo "installed: $HOME/.local/bin/soloist"
+      # `soloist-hub doctor` compares the installed binary with this entry.
+      log_hash "$(sha256sum "$HOME/.local/bin/soloist" | awk '{print $1}')" "$HOME/.local/bin/soloist  ($(date -u +%FT%TZ))"
     else
       echo "not installed (re-run with --install to copy to ~/.local/bin/soloist)"
     fi

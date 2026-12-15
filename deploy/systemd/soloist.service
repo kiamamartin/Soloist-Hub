@@ -16,6 +16,8 @@
 Description=Spotify Soloist daemon
 After=network-online.target
 Wants=network-online.target
+# Tells you when Soloist stops for good, for example because its build expired.
+OnFailure=soloist-hub-doctor.service
 
 [Service]
 Type=simple

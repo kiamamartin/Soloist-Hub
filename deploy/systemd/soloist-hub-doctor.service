@@ -1,0 +1,29 @@
+# Checks the installation and notifies you of problems. Started by
+# soloist-hub-doctor.timer, and by soloist.service when it fails.
+# Separate from soloist-hub.service, whose sandbox can't reach the desktop.
+
+[Unit]
+Description=soloist-hub installation check
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/soloist-hub doctor --notify
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+# AF_UNIX: systemd and the desktop. The others: ntfy, and only if configured.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+SystemCallArchitectures=native

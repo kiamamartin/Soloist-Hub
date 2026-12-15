@@ -48,6 +48,8 @@ func TestBadConfigIsRefused(t *testing.T) {
 		"max_volme = 50", "max_volume = 101", "listen = \"8443\"", "listen = \"hub.local:8443\"",
 		"allowed_hosts = [\"hub.local:8443\"]", "allowed_hosts = [\"*\"]", "allowed_hosts = [\"\"]", "not toml",
 		"spotify_client_id = \"short\"",
+		"ntfy_url = \"http://ntfy.sh/topic\"",
+		"ntfy_url = \"https://ntfy.sh/\"",
 	} {
 		if c, err := load(t, text); err == nil {
 			t.Errorf("%q accepted: %+v", text, c)
