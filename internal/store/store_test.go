@@ -60,14 +60,14 @@ func TestHistoryRoundTripAndReopen(t *testing.T) {
 	}
 
 	s = open(t, path) // migrations must not run twice
-	got, err := s.History(t.Context(), 0)
+	got, err := s.History(t.Context(), 0, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []Play{b, a}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("history:\n got %+v\nwant %+v", got, want)
 	}
-	if got, _ := s.History(t.Context(), 1); len(got) != 1 {
+	if got, _ := s.History(t.Context(), 1, time.Time{}); len(got) != 1 {
 		t.Fatalf("limit 1 returned %d plays", len(got))
 	}
 }
@@ -126,7 +126,7 @@ func TestPurgeLeavesNothingBehind(t *testing.T) {
 	if n, err := s.PurgeHistory(t.Context()); err != nil || n != 1 {
 		t.Fatalf("purge = %d, %v", n, err)
 	}
-	if got, err := s.History(t.Context(), 0); err != nil || len(got) != 0 {
+	if got, err := s.History(t.Context(), 0, time.Time{}); err != nil || len(got) != 0 {
 		t.Fatalf("history after purge = %v, %v", got, err)
 	}
 	for _, f := range []string{path, path + "-wal"} {

@@ -51,7 +51,7 @@ func runHistory(w io.Writer, args []string) error {
 		return errors.New("history: --limit must be at least 1")
 	}
 	return withStore(*db, func(ctx context.Context, st *store.Store) error {
-		plays, err := st.History(ctx, *limit)
+		plays, err := st.History(ctx, *limit, time.Time{})
 		if err != nil {
 			return err
 		}
@@ -147,7 +147,7 @@ func runData(w io.Writer, args []string) error {
 			return fmt.Errorf("data export: --format must be csv or json, not %q", *format)
 		}
 		return withStore(*db, func(ctx context.Context, st *store.Store) error {
-			plays, err := st.History(ctx, 0)
+			plays, err := st.History(ctx, 0, time.Time{})
 			if err != nil {
 				return err
 			}

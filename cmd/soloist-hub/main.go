@@ -1,7 +1,6 @@
 // Command soloist-hub is the only intended client of the local Soloist daemon.
 //
-// Further subcommands land per milestone: token/pair/cert (M3), doctor (M6).
-// See docs/milestones.md.
+// Further subcommands land per milestone: doctor (M6). See docs/milestones.md.
 package main
 
 import (
@@ -38,6 +37,12 @@ func run(args []string) error {
 		return runWatch(args[1:])
 	case "serve":
 		return runServe(args[1:])
+	case "token":
+		return runToken(os.Stdout, clock.Real{}, args[1:])
+	case "pair":
+		return runPair(os.Stdout, clock.Real{}, args[1:])
+	case "cert":
+		return runCert(os.Stdout, clock.Real{}, args[1:])
 	case "history":
 		return runHistory(os.Stdout, args[1:])
 	case "stats":
@@ -57,13 +62,19 @@ Usage:
   soloist-hub --version
   soloist-hub --help
   soloist-hub watch [--ws 127.0.0.1:9090]        live view of playback
-  soloist-hub serve [--ws 127.0.0.1:9090]        record listening history
+  soloist-hub serve [--ws 127.0.0.1:9090]        record history, run the HTTPS gateway
+  soloist-hub cert init                          create the gateway's TLS certificate
+  soloist-hub token create --name N [--scopes read] [--days 0]
+  soloist-hub token list | token revoke ID
+  soloist-hub pair --name N [--scopes read]      one-time login code
   soloist-hub history [--limit 20]               recent plays
   soloist-hub stats top [--days 30] [--by track|artist] [--limit 10]
   soloist-hub data export [--format csv|json]    all plays, to stdout
   soloist-hub data purge --yes                   delete all history
 
-serve, history, stats and data accept --db PATH
-(default ~/.local/share/soloist-hub/hub.db).
+Scopes: read, control, volume, search, admin (comma separated).
+Every command except watch accepts --db PATH
+(default ~/.local/share/soloist-hub/hub.db); serve and cert accept
+--config PATH (default ~/.config/soloist-hub/config.toml).
 `)
 }

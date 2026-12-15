@@ -172,8 +172,9 @@ func (s *Store) RecordPlay(ctx context.Context, p Play) error {
 	})
 }
 
-// History returns plays newest first; limit <= 0 means all.
-func (s *Store) History(ctx context.Context, limit int) ([]Play, error) {
+// History returns plays newest first; limit <= 0 means all. A non-zero before
+// pages to plays started earlier than that.
+func (s *Store) History(ctx context.Context, limit int, before time.Time) ([]Play, error) {
 	if limit <= 0 {
 		limit = -1 // SQLite: no limit
 	}
@@ -182,7 +183,8 @@ func (s *Store) History(ctx context.Context, limit int) ([]Play, error) {
 			t.cover_json, t.duration_ms, t.explicit, p.started_at, p.ended_at, p.listened_ms,
 			p.counted, p.completed, p.skipped, p.seeks, p.source, p.context_uri, p.device_name
 		FROM plays p JOIN tracks t ON t.uri = p.track_uri
-		ORDER BY p.started_at DESC, p.id DESC LIMIT ?`, limit)
+		WHERE ? = 0 OR p.started_at < ?
+		ORDER BY p.started_at DESC, p.id DESC LIMIT ?`, toMS(before), toMS(before), limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: query history: %w", err)
 	}
@@ -250,6 +252,47 @@ func (s *Store) top(ctx context.Context, query string, since time.Time, limit in
 		return nil, fmt.Errorf("store: read top: %w", err)
 	}
 	return out, nil
+}
+
+// Summary totals the plays in a period.
+type Summary struct {
+	Plays      int
+	Counted    int
+	Completed  int
+	Skipped    int
+	ListenedMS int64
+}
+
+// Summarise totals plays started at or after since.
+func (s *Store) Summarise(ctx context.Context, since time.Time) (Summary, error) {
+	var out Summary
+	err := s.db.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(counted), 0), coalesce(sum(completed), 0),
+		coalesce(sum(skipped), 0), coalesce(sum(listened_ms), 0) FROM plays WHERE started_at >= ?`, since.UnixMilli()).
+		Scan(&out.Plays, &out.Counted, &out.Completed, &out.Skipped, &out.ListenedMS)
+	if err != nil {
+		return Summary{}, fmt.Errorf("store: summarise: %w", err)
+	}
+	return out, nil
+}
+
+// Heatmap returns listened milliseconds by [weekday][hour] in loc, with
+// Sunday first. A play counts towards the hour it started in.
+func (s *Store) Heatmap(ctx context.Context, since time.Time, loc *time.Location) ([7][24]int64, error) {
+	var out [7][24]int64
+	rows, err := s.db.QueryContext(ctx, "SELECT started_at, listened_ms FROM plays WHERE started_at >= ?", since.UnixMilli())
+	if err != nil {
+		return out, fmt.Errorf("store: heatmap: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var started, listened int64
+		if err := rows.Scan(&started, &listened); err != nil {
+			return out, fmt.Errorf("store: scan heatmap: %w", err)
+		}
+		t := time.UnixMilli(started).In(loc)
+		out[t.Weekday()][t.Hour()] += listened
+	}
+	return out, rows.Err()
 }
 
 // PurgeHistory irreversibly deletes all plays, tracks and the saved

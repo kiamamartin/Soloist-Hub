@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math/rand/v2"
+	"math/rand/v2" // nosemgrep: math-random-used -- reconnect jitter, not a secret
 	"net"
 	"net/url"
 	"strings"

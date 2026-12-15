@@ -2,27 +2,43 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"sync"
 	"syscall"
+	"time"
 
+	"soloist-hub/internal/api"
+	"soloist-hub/internal/audit"
+	"soloist-hub/internal/auth"
 	"soloist-hub/internal/bus"
 	"soloist-hub/internal/clock"
+	"soloist-hub/internal/config"
+	"soloist-hub/internal/health"
 	"soloist-hub/internal/logger"
+	"soloist-hub/internal/logx"
+	"soloist-hub/internal/state"
 	"soloist-hub/internal/store"
 	"soloist-hub/internal/upstream"
 )
 
-// runServe runs the hub in the foreground. Until the gateway lands (M3) it
-// only records listening history and opens no listening socket.
+// pruneEvery is how often old audit entries and dead sessions are deleted and
+// the installed Soloist build is looked up again.
+const pruneEvery = 6 * time.Hour
+
+// runServe runs the hub in the foreground: the listening logger, and the
+// HTTPS gateway once `cert init` has been run.
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	wsAddr := fs.String("ws", "127.0.0.1:9090", "Soloist WebSocket address (loopback only)")
-	dbPath := dbFlag(fs)
+	dbPath, cfgPath := dbFlag(fs), configFlag(fs)
+	soloistBin := fs.String("soloist-bin", defaultSoloistBin(), "Soloist binary, to read its build date")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -30,6 +46,10 @@ func runServe(args []string) error {
 	defer stop()
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 
+	cfg, err := config.Load(*cfgPath)
+	if err != nil {
+		return err
+	}
 	st, err := store.Open(ctx, *dbPath)
 	if err != nil {
 		return err
@@ -47,20 +67,67 @@ func runServe(args []string) error {
 	if err != nil {
 		return err
 	}
+	live := state.New(clock.Real{})
+	live.Attach(b)
 	history := logger.New(b, st, clock.Real{}, log)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = history.Run(ctx)
-	}()
+
+	var wg sync.WaitGroup
+	defer wg.Wait() // the logger's final checkpoint needs the store open
+	defer stop()
+	wg.Go(func() { _ = history.Run(ctx) })
+	wg.Go(func() { _ = live.Run(ctx) })
+	wg.Go(func() { _ = client.Run(ctx) })
 	log.Info("recording listening history")
-	err = client.Run(ctx)
-	stop()
-	<-done // the final checkpoint needs the store open
-	if errors.Is(err, context.Canceled) {
+
+	paths := auth.Certs(tlsDir(*dbPath))
+	cert, err := tls.LoadX509KeyPair(paths.Server, paths.ServerKey)
+	if errors.Is(err, os.ErrNotExist) {
+		log.Warn("gateway disabled: no TLS certificate; run `soloist-hub cert init` and restart")
+		<-ctx.Done()
 		return nil
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("serve: load TLS certificate: %w", err)
+	}
+	if time.Until(cert.Leaf.NotAfter) < auth.CertWarning {
+		log.Warn("TLS certificate expires soon; run `soloist-hub cert init` and restart", "expires", cert.Leaf.NotAfter)
+	}
+	gateway := api.New(api.Config{
+		Hosts: cfg.Hosts(), MaxVolume: cfg.MaxVolume, Version: version,
+		Store: st, State: live, Bus: b, Soloist: client, Clock: clock.Real{}, Logger: log,
+	})
+	wg.Go(func() { housekeeping(ctx, st, gateway, *soloistBin, log) })
+	log.Info("gateway listening", "addr", cfg.Listen)
+	return gateway.Run(ctx, cfg.Listen, cert)
+}
+
+func housekeeping(ctx context.Context, st *store.Store, gateway *api.Server, soloistBin string, log *slog.Logger) {
+	ticker := time.NewTicker(pruneEvery)
+	defer ticker.Stop()
+	for {
+		now := time.Now()
+		if err := st.Prune(ctx, now, now.Add(-audit.Retention)); err != nil && ctx.Err() == nil {
+			log.Error("prune failed", "err", logx.RedactValue(err))
+		}
+		if build, err := health.ReadBuild(ctx, soloistBin); err == nil {
+			gateway.SetBuild(build)
+			if level := build.Level(now); level != "ok" {
+				log.Warn("Soloist build needs replacing", "level", level, "expires", build.ExpiresAt())
+			}
+		} else if ctx.Err() == nil {
+			log.Warn("can't read the Soloist build date", "err", logx.RedactValue(err))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func defaultSoloistBin() string {
+	home, _ := os.UserHomeDir()
+	return filepath.Join(home, ".local", "bin", "soloist")
 }
 
 // lockFile stops a second hub from logging every play twice. The kernel
