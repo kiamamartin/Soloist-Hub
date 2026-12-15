@@ -139,6 +139,9 @@ test.describe("admin", () => {
   });
 
   test("connecting Spotify goes to Spotify and back", async ({ page }) => {
+    // Coming back counts as a login. The setup and the pairing test have used
+    // that allowance up, and it refills at one every 6 s.
+    await page.waitForTimeout(7000);
     let authorize: URL | undefined;
     await page.route("**/admin/spotify/login", async (route) => {
       const response = await route.fetch();
