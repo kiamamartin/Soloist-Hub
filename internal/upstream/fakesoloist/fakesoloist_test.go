@@ -176,7 +176,50 @@ func TestNewSynthesisesPlayback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv.Close()
-	if !strings.Contains(string(srv.playback), "playback_state") {
-		t.Fatalf("synthesised playback = %s", srv.playback)
+	if got := srv.player.apply(command{Command: "get_state"}, time.Now()); !strings.Contains(string(got[0]), "playback_state") {
+		t.Fatalf("synthesised playback = %s", got)
+	}
+}
+
+func TestPlayerAppliesCommands(t *testing.T) {
+	srv, err := FromDir("../../upstream/fixtures")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	types := func(cmd command) string {
+		var out []string
+		for _, f := range srv.player.apply(cmd, now) {
+			var m struct{ Type string }
+			_ = json.Unmarshal(f, &m)
+			out = append(out, m.Type)
+		}
+		return strings.Join(out, ",")
+	}
+	first := srv.player.playback["item"].(object)["uri"] //nolint:errcheck // fixture
+	for _, tc := range []struct {
+		cmd  command
+		want string
+	}{
+		{command{Command: "play"}, "playback_changed,position_sync"},
+		{command{Command: "seek", PositionMS: 1000}, "position_sync"},
+		{command{Command: "skip_next"}, "track_changed,position_sync,queue_changed"},
+		{command{Command: "skip_prev"}, "track_changed,position_sync,queue_changed"},
+		{command{Command: "set_repeat_track", Enabled: true}, "options_changed"},
+		{command{Command: "add_to_queue", URI: "spotify:track:x"}, "queue_changed"},
+		{command{Command: "deactivate"}, "device_changed"},
+		{command{Command: "unheard_of"}, ""},
+	} {
+		if got := types(tc.cmd); got != tc.want {
+			t.Errorf("%s: %s, want %s", tc.cmd.Command, got, tc.want)
+		}
+	}
+	p := srv.player
+	if p.playback["item"].(object)["uri"] != first || len(p.upcoming) != 4 || len(p.previous) != 2 { //nolint:errcheck // fixture
+		t.Fatalf("next then previous did not return: %d before, %d after", len(p.previous), len(p.upcoming))
+	}
+	now = now.Add(5 * time.Second)
+	if got := p.at(now); got != 5000 {
+		t.Fatalf("position after 5 s = %d", got)
 	}
 }

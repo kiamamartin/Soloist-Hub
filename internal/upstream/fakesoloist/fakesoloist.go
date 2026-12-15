@@ -1,11 +1,10 @@
-// Package fakesoloist is a test server replaying recorded Soloist event
-// fixtures. Implemented in M1; see docs/milestones.md.
+// Package fakesoloist is a test server built from recorded Soloist event
+// fixtures.
 //
 // The fake mimics the real daemon's wire behaviour on loopback: it sends
-// the fixture greeting frames on connect, answers get_state/get_queue from
-// the fixtures, echoes a volume_changed + command_result for set_volume,
-// and acknowledges every other command with command_result (dispatched,
-// not applied — exactly like the real thing).
+// the fixture greeting frames on connect, then applies commands to an
+// in-memory copy of the fixtures' player and answers with the granular
+// events Soloist would send, followed by command_result.
 package fakesoloist
 
 import (
@@ -28,8 +27,7 @@ import (
 // Server is a fake Soloist daemon. The zero value is not usable.
 type Server struct {
 	greeting [][]byte
-	playback []byte
-	queue    []byte
+	player   *player
 
 	mu       sync.Mutex
 	httpSrv  *http.Server
@@ -42,6 +40,8 @@ type Server struct {
 
 // New builds a Server that replays lines (raw JSON frames) on connect.
 func New(lines [][]byte) *Server {
+	playback := []byte(`{"type":"playback_state","status":"paused","position":{"position_ms":0,"timestamp_ms":1700000000000,"speed":0},"volume":50,"is_active":false,"options":{"shuffle":false,"repeat":"off","playback_speed":1}}`)
+	var queue, auth []byte
 	s := &Server{
 		conns:    make(map[*websocket.Conn]struct{}),
 		connDone: make(map[*websocket.Conn]chan struct{}),
@@ -57,9 +57,11 @@ func New(lines [][]byte) *Server {
 		}
 		switch head.Type {
 		case "playback_state":
-			s.playback = line
+			playback = line
 		case "queue_changed":
-			s.queue = line
+			queue = line
+		case "auth_state":
+			auth = line
 		}
 	}
 	// The real daemon always leads with auth_state; mirror that even when
@@ -78,9 +80,7 @@ func New(lines [][]byte) *Server {
 	}
 	s.greeting = append(authFirst, rest...)
 
-	if len(s.playback) == 0 {
-		s.playback = []byte(`{"type":"playback_state","status":"paused","position":{"position_ms":0,"timestamp_ms":1700000000000,"speed":0},"volume":50,"is_active":false,"options":{"shuffle":false,"repeat":"off","playback_speed":1}}`)
-	}
+	s.player = newPlayer(playback, queue, auth)
 	return s
 }
 
@@ -228,31 +228,17 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) onCommand(ctx context.Context, ws *websocket.Conn, data []byte) {
-	var cmd struct {
-		Type    string `json:"type"`
-		Command string `json:"command"`
-		Volume  *int   `json:"volume"`
-	}
+	write := func(frame []byte) { _ = ws.Write(ctx, websocket.MessageText, frame) }
+	var cmd command
 	if err := json.Unmarshal(data, &cmd); err != nil || cmd.Type != "command" || cmd.Command == "" {
-		_ = ws.Write(ctx, websocket.MessageText,
-			[]byte(`{"type":"error","message":"invalid JSON or missing required fields"}`))
+		write([]byte(`{"type":"error","message":"invalid JSON or missing required fields"}`))
 		return
 	}
-	switch cmd.Command {
-	case "get_state":
-		_ = ws.Write(ctx, websocket.MessageText, s.playback)
-	case "get_queue":
-		if s.queue != nil {
-			_ = ws.Write(ctx, websocket.MessageText, s.queue)
-		}
-	case "set_volume":
-		if cmd.Volume != nil {
-			b, _ := json.Marshal(map[string]any{"type": "volume_changed", "volume": *cmd.Volume})
-			_ = ws.Write(ctx, websocket.MessageText, b)
-		}
-		_ = ws.Write(ctx, websocket.MessageText, resultFrame(cmd.Command))
-	default:
-		_ = ws.Write(ctx, websocket.MessageText, resultFrame(cmd.Command))
+	for _, frame := range s.player.apply(cmd, time.Now()) {
+		write(frame)
+	}
+	if cmd.Command != "get_state" && cmd.Command != "get_queue" {
+		write(resultFrame(cmd.Command))
 	}
 }
 
