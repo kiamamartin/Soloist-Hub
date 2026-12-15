@@ -3,6 +3,38 @@
 Each milestone ends with something that **runs** and a short demo note in `CHANGELOG.md`.
 Effort estimates assume evenings/weekends alongside a full-time job.
 
+## Milestone closure rule — README update (mandatory, applies to every milestone)
+
+**No milestone (M0, M1, M2, M3, M4, M5, M6 — and any future milestone) is
+closed until `README.md` has been reviewed and updated in the same PR/series
+that closes it.** This is a requirement, not a cleanup task to defer: the
+README is the front door of the project, and a milestone that changes what
+builds, runs or is planned must not leave it describing the previous
+milestone. The exit-criteria checklist under every milestone below repeats
+this rule so it cannot be skipped by reading only that section.
+
+At closure, the README update must (see the checklist in
+`README.md` § "Documentation maintenance"):
+
+- [ ] Update the status banner, status/roadmap table, quick start, command
+      tables, API/config tables (where relevant) and repository layout to
+      match the finished milestone.
+- [ ] Document every newly working command/endpoint/path with a runnable
+      example, and keep every not-yet-implemented item clearly labelled
+      with its target milestone — never write planned work up as working.
+- [ ] Re-check prerequisites/version pins against `go.mod`,
+      `tools/versions.env`, `web/package.json` and `Makefile`.
+- [ ] Actually execute the documented build/run/verify commands (`make build`,
+      documented run/smoke commands, `make lint test sec`) and confirm the
+      README examples match reality.
+- [ ] Add the milestone demo/release note to `CHANGELOG.md` (existing rule).
+- [ ] Confirm doc links/anchors resolve and formatting passes
+      (`bun run --cwd web check:repo`, part of `make lint`).
+
+Reviewers must request changes on a milestone-closing PR that omits these
+README updates. Between milestones, fix README inaccuracies whenever a
+command, version or path changes.
+
 ```
 M0 ─► M1 ─► M2 ─► M3 ─► M4 ─► M5 ─► M6
 svc   core  logger gateway UI  search hardening
@@ -28,6 +60,7 @@ Exit criteria
 - `systemctl --user status soloist` healthy across reboot; device visible in Spotify app
 - `soloist ctl -w 127.0.0.1:9090 now --json` works
 - CI green on an empty `main.go`
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
 
 ---
 
@@ -47,6 +80,7 @@ Exit criteria
 
 - Kill/restart Soloist 10× during playback → hub recovers every time, state correct after resync
 - ≥ 80 % coverage on `upstream` and `state`; `go test -race` clean
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
 
 ---
 
@@ -64,6 +98,7 @@ Deliverables
 Exit criteria
 
 - One week of real listening logged with no duplicate/phantom plays (spot-checked against Spotify's own recently-played)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
 
 ---
 
@@ -85,6 +120,7 @@ Exit criteria
 
 - Control playback from phone over LAN/VPN with a `control`-scoped token; same token cannot change volume beyond ceiling or call admin
 - `semgrep`, `gosec`, `trivy fs` clean; manual check with `curl` + browser devtools CSRF attempt fails
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
 
 ---
 
@@ -103,6 +139,7 @@ Deliverables
 Exit criteria
 
 - Dashboard usable on phone (360 px) and desktop; all controls work through the gateway with proper scopes
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
 
 ---
 
@@ -120,6 +157,7 @@ Deliverables
 Exit criteria
 
 - "play <album>", "queue <track>", "volume 30", "next" work end-to-end from the dashboard and via `curl`
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
 
 ---
 
@@ -131,11 +169,12 @@ Deliverables
 - `soloist-hub doctor` (hash log, expiry countdown, unit sandbox score, port exposure check)
 - Expiry alerting (desktop notification via `notify-send`, optional ntfy/Telegram webhook)
 - Release pipeline: reproducible build, SBOM (Syft), vuln scan of SBOM (Grype), signed artifacts (cosign keyless) + SLSA provenance
-- README, demo GIF, blog/LinkedIn write-up
+- README polished for release (demo GIF, blog/LinkedIn write-up) — the README itself is maintained continuously per the milestone closure rule above, not created here
 
 Exit criteria
 
 - `v1.0.0` tagged; artifacts verify with `cosign verify-blob`; fresh-machine install from README in < 15 min
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
 
 ---
 

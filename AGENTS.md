@@ -31,7 +31,11 @@ make deps-update  # see docs/dependencies_and_plugins.md
 make fake-soloist # start the fake Soloist WS for local work without Spotify
 ```
 
-A change is **not done** until `make lint test sec` passes.
+A change is **not done** until `make lint test sec` passes. A milestone is
+**not closed** until `README.md` has been reviewed/updated for it (status,
+commands, prerequisites — verified by running them) in the same PR/series;
+see the mandatory milestone closure rule in `docs/milestones.md` and
+`README.md` § "Documentation maintenance".
 
 ## Repository map
 
