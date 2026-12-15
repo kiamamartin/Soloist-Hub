@@ -1,0 +1,334 @@
+package upstream
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"soloist-hub/internal/bus"
+	"soloist-hub/internal/clock"
+	"soloist-hub/internal/upstream/fakesoloist"
+)
+
+func fixtureLines(t *testing.T, names ...string) [][]byte {
+	t.Helper()
+	var lines [][]byte
+	for _, name := range names {
+		data, err := os.ReadFile("fixtures/" + name) // test fixture path
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range strings.Split(string(data), "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				lines = append(lines, []byte(l))
+			}
+		}
+	}
+	return lines
+}
+
+func testClient(t *testing.T, url string, b *bus.Bus) *Client {
+	t.Helper()
+	c, err := New(Config{
+		URL: url, Bus: b, Clock: clock.NewFake(time.UnixMilli(1_700_000_000_000)),
+		MinBackoff: time.Millisecond, MaxBackoff: 5 * time.Millisecond,
+		RandFloat: func() float64 { return 0 },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+type collector struct {
+	mu     sync.Mutex
+	events []bus.Event
+}
+
+func (c *collector) drain(sub *bus.Subscription, ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev, ok := <-sub.C:
+			if !ok {
+				return
+			}
+			c.mu.Lock()
+			c.events = append(c.events, ev)
+			c.mu.Unlock()
+		}
+	}
+}
+
+func (c *collector) count(kind bus.Kind) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, e := range c.events {
+		if e.Kind == kind {
+			n++
+		}
+	}
+	return n
+}
+
+func (c *collector) find(kind bus.Kind) *bus.Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.events {
+		if c.events[i].Kind == kind {
+			return &c.events[i]
+		}
+	}
+	return nil
+}
+
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timeout waiting for %s", what)
+}
+
+func TestClientConnectsResyncsAndSends(t *testing.T) {
+	srv := fakesoloist.New(fixtureLines(t, "session.jsonl", "queue.jsonl"))
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	b := bus.New()
+	defer b.Close()
+	sub := b.Subscribe(bus.SubscribeOptions{Buffer: 256})
+	col := &collector{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go col.drain(sub, ctx)
+
+	client := testClient(t, srv.URL(), b)
+	go func() { _ = client.Run(ctx) }()
+
+	waitFor(t, "playback_state", func() bool { return col.count(bus.KindPlaybackState) >= 1 })
+	waitFor(t, "auth_state", func() bool { return col.count(bus.KindAuthState) >= 1 })
+	waitFor(t, "queue_changed", func() bool { return col.count(bus.KindQueueChanged) >= 1 })
+	waitFor(t, "upstream_up", func() bool { return col.count(bus.KindUpstreamUp) >= 1 })
+
+	pb := col.find(bus.KindPlaybackState).Playback
+	if pb.Item == nil || pb.Item.Name != "Example Track" || pb.Item.DurationMS <= 0 {
+		t.Fatalf("playback item = %+v", pb.Item)
+	}
+	if len(pb.Available) == 0 || pb.Available[0] != "add_to_queue" {
+		t.Fatalf("available actions = %v", pb.Available)
+	}
+	auth := col.find(bus.KindAuthState).Auth
+	if auth.DeviceName != "scrubbed-device" {
+		t.Fatalf("auth device = %q", auth.DeviceName)
+	}
+	q := col.find(bus.KindQueueChanged).Queue
+	if len(q.Upcoming) == 0 || q.Upcoming[0].Item == nil {
+		t.Fatalf("queue upcoming = %+v", q.Upcoming)
+	}
+
+	// Outbound command: fake echoes volume_changed + command_result.
+	if err := client.Send(ctx, SetVolume(42)); err != nil {
+		t.Fatalf("Send set_volume: %v", err)
+	}
+	waitFor(t, "volume_changed 42", func() bool {
+		ev := col.find(bus.KindVolumeChanged)
+		return ev != nil && ev.Volume == 42
+	})
+	waitFor(t, "command_result set_volume", func() bool {
+		ev := col.find(bus.KindCommandResult)
+		return ev != nil && ev.Command == "set_volume"
+	})
+
+	// Concurrent sends are serialised by the single writer.
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(v int) {
+			defer wg.Done()
+			_ = client.Send(ctx, SetVolume(v))
+		}(10 + i)
+	}
+	wg.Wait()
+
+	m := client.Metrics()
+	if m.Connections < 1 || m.Frames < 3 {
+		t.Fatalf("metrics = %+v", m)
+	}
+}
+
+func TestClientReconnectsAfterKillRestart10x(t *testing.T) {
+	srv := fakesoloist.New(fixtureLines(t, "session.jsonl", "queue.jsonl"))
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	b := bus.New()
+	defer b.Close()
+	sub := b.Subscribe(bus.SubscribeOptions{Buffer: 1024})
+	col := &collector{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go col.drain(sub, ctx)
+
+	client := testClient(t, srv.URL(), b)
+	go func() { _ = client.Run(ctx) }()
+
+	waitFor(t, "initial playback", func() bool { return col.count(bus.KindPlaybackState) >= 1 })
+	for i := 0; i < 10; i++ {
+		srv.Kill()
+		upsBefore := col.count(bus.KindUpstreamUp)
+		if err := srv.Restart(); err != nil {
+			t.Fatalf("restart %d: %v", i, err)
+		}
+		waitFor(t, fmt.Sprintf("reconnect %d", i), func() bool {
+			return col.count(bus.KindUpstreamUp) > upsBefore
+		})
+	}
+	waitFor(t, "down events", func() bool { return col.count(bus.KindUpstreamDown) >= 5 })
+	if got := srv.Connections(); got < 11 {
+		t.Fatalf("fake connections = %d, want >= 11", got)
+	}
+}
+
+func TestClientUnknownAndMalformedFrames(t *testing.T) {
+	lines := fixtureLines(t, "session.jsonl")
+	lines = append(lines,
+		[]byte(`{"type":"some_future_event","x":1}`),
+		[]byte(`{"type":"playback_state","status":123}`), // malformed for known type
+		[]byte(`{not json`),
+	)
+	srv := fakesoloist.New(lines)
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	b := bus.New()
+	defer b.Close()
+	sub := b.Subscribe(bus.SubscribeOptions{Buffer: 256})
+	col := &collector{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go col.drain(sub, ctx)
+
+	client := testClient(t, srv.URL(), b)
+	go func() { _ = client.Run(ctx) }()
+
+	waitFor(t, "unknown counted", func() bool { return client.Metrics().UnknownEvents >= 1 })
+	waitFor(t, "decode errors counted", func() bool { return client.Metrics().DecodeErrors >= 1 })
+	// Still functional after the garbage.
+	waitFor(t, "playback delivered", func() bool { return col.count(bus.KindPlaybackState) >= 1 })
+}
+
+func TestDecodeDerivedEvents(t *testing.T) {
+	frame := func(uri, ctxURI, repeat string, shuffle bool) []byte {
+		return []byte(fmt.Sprintf(`{"type":"playback_state","status":"playing",`+
+			`"item":{"uri":%q,"entity_type":"track","decorations":{"identity":{"name":"T"},"playback":{"duration_ms":1000}}},`+
+			`"context":{"uri":%q,"entity_type":"playlist","decorations":{"identity":{"name":"C"}}},`+
+			`"position":{"position_ms":0,"timestamp_ms":1700000000000,"speed":1},"volume":10,"is_active":true,`+
+			`"options":{"shuffle":%v,"repeat":%q,"playback_speed":1}}`, uri, ctxURI, shuffle, repeat))
+	}
+	prev := &prevPlayback{}
+	_, evs, err := decodeFrame(frame("spotify:track:a", "spotify:playlist:1", "off", false), prev, 1_700_000_000_000)
+	if err != nil || len(evs) != 1 {
+		t.Fatalf("first frame: events=%v err=%v", evs, err)
+	}
+	_, evs, err = decodeFrame(frame("spotify:track:b", "spotify:playlist:2", "track", true), prev, 1_700_000_001_000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := map[bus.Kind]bool{}
+	for _, e := range evs {
+		kinds[e.Kind] = true
+	}
+	for _, want := range []bus.Kind{bus.KindTrackChanged, bus.KindContextChanged, bus.KindOptionsChanged, bus.KindPlaybackState} {
+		if !kinds[want] {
+			t.Fatalf("missing derived kind %s in %v", want, evs)
+		}
+	}
+
+	// Auth device-change derivation.
+	frame2 := func(active bool, name string) []byte {
+		return []byte(fmt.Sprintf(`{"type":"auth_state","logged_in":true,"is_active":%v,"device_name":%q}`, active, name))
+	}
+	prev2 := &prevPlayback{}
+	_, evs, _ = decodeFrame(frame2(false, "dev"), prev2, 0)
+	if len(evs) != 1 {
+		t.Fatalf("first auth events = %v", evs)
+	}
+	_, evs, _ = decodeFrame(frame2(true, "dev"), prev2, 0)
+	if len(evs) != 2 || evs[1].Kind != bus.KindDeviceChanged {
+		t.Fatalf("auth change events = %v", evs)
+	}
+}
+
+func TestNewRejectsNonLoopback(t *testing.T) {
+	for _, u := range []string{
+		"ws://192.168.1.10:9090",
+		"ws://example.com:9090",
+		"http://127.0.0.1:9090",
+		"ws://[::1%25en0]:9090", // zone-scoped literal is not a plain loopback IP
+	} {
+		if _, err := New(Config{URL: u}); err == nil {
+			t.Fatalf("New(%q) succeeded, want error", u)
+		}
+	}
+	for _, u := range []string{"", "127.0.0.1:9090", "ws://127.0.0.1:9090", "ws://localhost:9090", "ws://[::1]:9090"} {
+		if _, err := New(Config{URL: u}); err != nil {
+			t.Fatalf("New(%q): %v", u, err)
+		}
+	}
+}
+
+func TestEncodeCommandValidation(t *testing.T) {
+	bad := []Command{
+		{Name: ""},
+		{Name: "set volume"},
+		Seek(-1),
+		SetVolume(101),
+		SetVolume(-1),
+		AddToQueue(""),
+		{Name: "play", Args: map[string]any{"type": "x"}},
+	}
+	for _, cmd := range bad {
+		if _, err := encodeCommand(cmd); err == nil {
+			t.Fatalf("encodeCommand(%+v) succeeded", cmd)
+		}
+	}
+	good, err := encodeCommand(SetShuffle(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(good), `"command":"set_shuffle"`) || !strings.Contains(string(good), `"enabled":true`) {
+		t.Fatalf("frame = %s", good)
+	}
+	if _, err := encodeCommand(GetQueue(0)); err != nil {
+		t.Fatalf("GetQueue(0): %v", err)
+	}
+}
+
+func TestSendCancelledContext(t *testing.T) {
+	b := bus.New()
+	defer b.Close()
+	c := testClient(t, "ws://127.0.0.1:1", b) // nothing listening; Run never started
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := c.Send(ctx, Pause())
+	if err == nil {
+		t.Fatal("Send with cancelled ctx succeeded")
+	}
+}

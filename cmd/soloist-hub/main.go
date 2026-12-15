@@ -1,8 +1,7 @@
 // Command soloist-hub is the only intended client of the local Soloist daemon.
 //
-// M0 scaffold: only --version/--help work. Subcommands land per milestone:
-// watch (M1), stats/history/data (M2), serve/token/pair/cert (M3),
-// doctor (M6). See docs/milestones.md.
+// Subcommands land per milestone: stats/history/data (M2),
+// serve/token/pair/cert (M3), doctor (M6). See docs/milestones.md.
 package main
 
 import (
@@ -31,6 +30,8 @@ func run(args []string) error {
 	case "--help", "-h", "help":
 		usage()
 		return nil
+	case "watch":
+		return runWatch(args[1:])
 	default:
 		usage()
 		return fmt.Errorf("unknown command %q", args[0])
@@ -43,8 +44,9 @@ func usage() {
 Usage:
   soloist-hub --version
   soloist-hub --help
+  soloist-hub watch [--ws 127.0.0.1:9090]
 
-Subcommands (serve, token, pair, cert, doctor, stats, history, data, watch)
+Subcommands serve, token, pair, cert, doctor, stats, history and data
 arrive in later milestones; see docs/milestones.md.
 `)
 }

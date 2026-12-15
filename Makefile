@@ -36,8 +36,7 @@ e2e:
 
 ## fake-soloist: start the fake Soloist WS for local work without Spotify (M1)
 fake-soloist:
-	@echo "make fake-soloist: not until M1 (internal/upstream/fakesoloist)" >&2
-	@exit 1
+	$(GO) run ./cmd/fake-soloist --fixtures internal/upstream/fixtures
 
 ## dev: hub against local Soloist + vite dev server with proxy (needs M3 serve)
 dev:
