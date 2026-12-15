@@ -15,6 +15,8 @@ func TestRedact(t *testing.T) {
 		{"hub token", "token shub_deadbeef42", "token …redacted…"},
 		{"bearer", "Authorization: Bearer abc.def", "Authorization: Bearer …redacted…"},
 		{"clean", "nothing secret here", "nothing secret here"},
+		{"oauth url", "/oauth/callback?code=AQabc-1&state=xyz", "/oauth/callback?code=…redacted…&state=…redacted…"},
+		{"oauth json", `{"refresh_token":"AQabc","x":1}`, `{"refresh_token":"…redacted…","x":1}`},
 		{"multiple", "spak_one and shub_two", "…redacted… and …redacted…"},
 	}
 	for _, tt := range tests {

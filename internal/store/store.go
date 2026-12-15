@@ -383,32 +383,52 @@ func (s *Store) PurgeHistory(ctx context.Context) (int64, error) {
 	return n, nil
 }
 
-const openPlayKey = "open_play"
+const (
+	openPlayKey     = "open_play"
+	spotifyLoginKey = "spotify_login"
+)
 
 // SaveOpenPlay stores the logger's in-progress play; nil clears it.
 func (s *Store) SaveOpenPlay(ctx context.Context, data []byte) error {
+	return s.put(ctx, openPlayKey, data)
+}
+
+// LoadOpenPlay returns the saved in-progress play, or nil if there is none.
+func (s *Store) LoadOpenPlay(ctx context.Context) ([]byte, error) { return s.get(ctx, openPlayKey) }
+
+// SaveSpotifyLogin stores the Web API login, which the caller has encrypted;
+// nil deletes it.
+func (s *Store) SaveSpotifyLogin(ctx context.Context, data []byte) error {
+	return s.put(ctx, spotifyLoginKey, data)
+}
+
+// LoadSpotifyLogin returns the encrypted Web API login, or nil.
+func (s *Store) LoadSpotifyLogin(ctx context.Context) ([]byte, error) {
+	return s.get(ctx, spotifyLoginKey)
+}
+
+func (s *Store) put(ctx context.Context, key string, data []byte) error {
 	var err error
 	if data == nil {
-		_, err = s.db.ExecContext(ctx, "DELETE FROM kv WHERE key = ?", openPlayKey)
+		_, err = s.db.ExecContext(ctx, "DELETE FROM kv WHERE key = ?", key)
 	} else {
 		_, err = s.db.ExecContext(ctx, `INSERT INTO kv (key, value) VALUES (?, ?)
-			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, openPlayKey, data)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, data)
 	}
 	if err != nil {
-		return fmt.Errorf("store: save open play: %w", err)
+		return fmt.Errorf("store: save %s: %w", key, err)
 	}
 	return nil
 }
 
-// LoadOpenPlay returns the saved in-progress play, or nil if there is none.
-func (s *Store) LoadOpenPlay(ctx context.Context) ([]byte, error) {
+func (s *Store) get(ctx context.Context, key string) ([]byte, error) {
 	var data []byte
-	err := s.db.QueryRowContext(ctx, "SELECT value FROM kv WHERE key = ?", openPlayKey).Scan(&data)
+	err := s.db.QueryRowContext(ctx, "SELECT value FROM kv WHERE key = ?", key).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("store: load open play: %w", err)
+		return nil, fmt.Errorf("store: load %s: %w", key, err)
 	}
 	return data, nil
 }

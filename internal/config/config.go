@@ -24,7 +24,12 @@ type Config struct {
 	AllowedHosts []string `toml:"allowed_hosts"`
 	// MaxVolume caps set_volume for every client, whatever its scopes.
 	MaxVolume int `toml:"max_volume"`
+	// SpotifyClientID enables search. It identifies an app in Spotify's
+	// developer dashboard and is not a secret.
+	SpotifyClientID string `toml:"spotify_client_id"`
 }
+
+var clientID = regexp.MustCompile(`^[0-9A-Za-z]{32}$`)
 
 var dnsName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 
@@ -41,6 +46,9 @@ func Load(path string) (Config, error) {
 	}
 	if c.MaxVolume < 0 || c.MaxVolume > 100 {
 		return Config{}, errors.New("config: max_volume must be 0..100")
+	}
+	if c.SpotifyClientID != "" && !clientID.MatchString(c.SpotifyClientID) {
+		return Config{}, errors.New("config: spotify_client_id must be 32 letters and digits")
 	}
 	if _, err := netip.ParseAddrPort(c.Listen); err != nil {
 		return Config{}, fmt.Errorf("config: listen must be IP:PORT: %w", err)
@@ -64,6 +72,13 @@ func (c Config) Hosts() []string {
 		}
 	}
 	return append(hosts, c.AllowedHosts...)
+}
+
+// RedirectURI is where Spotify sends the browser after a login. It must be
+// registered in the Spotify app. Spotify refuses "localhost", so it is the IP.
+func (c Config) RedirectURI() string {
+	_, port, _ := net.SplitHostPort(c.Listen) // checked by Load
+	return "https://127.0.0.1:" + port + "/oauth/callback"
 }
 
 // Path returns the default config file location.

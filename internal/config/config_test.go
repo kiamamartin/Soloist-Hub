@@ -36,10 +36,18 @@ func TestHosts(t *testing.T) {
 	}
 }
 
+func TestSpotify(t *testing.T) {
+	c, err := load(t, "listen = \"0.0.0.0:9443\"\nspotify_client_id = \"0123456789abcdef0123456789abcdef\"\n")
+	if err != nil || c.SpotifyClientID == "" || c.RedirectURI() != "https://127.0.0.1:9443/oauth/callback" {
+		t.Fatalf("%+v %s, %v", c, c.RedirectURI(), err)
+	}
+}
+
 func TestBadConfigIsRefused(t *testing.T) {
 	for _, text := range []string{
 		"max_volme = 50", "max_volume = 101", "listen = \"8443\"", "listen = \"hub.local:8443\"",
 		"allowed_hosts = [\"hub.local:8443\"]", "allowed_hosts = [\"*\"]", "allowed_hosts = [\"\"]", "not toml",
+		"spotify_client_id = \"short\"",
 	} {
 		if c, err := load(t, text); err == nil {
 			t.Errorf("%q accepted: %+v", text, c)
