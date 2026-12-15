@@ -67,6 +67,7 @@ docs/                       these documents
 - **Single connection**, reconnect with exponential backoff + jitter (250 ms → 30 s cap).
 - After every (re)connect: expect `auth_state`, then send `get_state` and `get_queue` (limit 80) to resync — never trust cached state across a reconnect.
 - Read limit on frames (e.g. 1 MiB) and strict JSON decoding into typed structs; unknown event types are counted and logged at debug, not fatal.
+- A full `playback_state` arrives only on connect, on request and on broad changes. Pauses, seeks, track, device and option changes arrive as granular events (`playback_changed`, `position_sync`, `track_changed`, …), which the client folds into the last snapshot; every playback event on the bus carries the full patched playback.
 - **Command correlation caveat:** Soloist's `command_result` carries only the command name (no request id) and means "dispatched", not "applied". The hub therefore:
   - serialises outbound control commands through one goroutine,
   - treats `command_result` as an ack, and
@@ -74,7 +75,7 @@ docs/                       these documents
 
 ### 3.2 Event bus (`internal/bus`)
 
-- Typed events (`TrackChanged`, `PlaybackChanged`, `PositionSync`, `QueueChanged`, `VolumeChanged`, `DeviceChanged`, `ContextChanged`, `OptionsChanged`, `AuthState`, `UpstreamUp/Down`).
+- Typed events (`PlaybackState`, `TrackChanged`, `PlaybackChanged`, `PositionSync`, `QueueChanged`, `VolumeChanged`, `DeviceChanged`, `ContextChanged`, `OptionsChanged`, `AuthState`, `UpstreamUp/Down`).
 - Each subscriber has a bounded channel; slow subscribers are dropped (SSE clients reconnect and get a fresh snapshot). The logger subscriber is never dropped — it uses a larger buffer and blocks the bus only as a last resort, with a metric.
 
 ### 3.3 State model (`internal/state`)
@@ -87,31 +88,39 @@ docs/                       these documents
 
 Sessioniser turns the event stream into _plays_:
 
-| Rule               | Value (configurable)                                              |
-| ------------------ | ----------------------------------------------------------------- |
-| A play starts      | on `track_changed` (or `playing` after idle)                      |
-| Listened time      | sum of wall-clock while `speed > 0`, corrected by `position_sync` |
-| Counts as **play** | listened ≥ 30 s **or** ≥ 50 % of `duration_ms`                    |
-| Counts as **skip** | ended by `skip_next` / track change before the play threshold     |
-| Seek               | recorded; listened time is not double-counted                     |
-| Source             | `context` / `queue` / `autoplay` from queue entry `source`        |
+| Rule               | Value (configurable)                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| A play starts      | when a track is first heard playing on this device                                     |
+| Listened time      | sum of wall-clock while `speed > 0`, corrected by `position_sync`                      |
+| Counts as **play** | listened ≥ 30 s **or** ≥ 50 % of `duration_ms`                                         |
+| Counts as **skip** | track changed before the play threshold and before the end                             |
+| **Completed**      | reached the last 5 s of the track                                                      |
+| Not a skip         | first seen mid-track, or ended while unobserved or elsewhere                           |
+| Not recorded       | listened < 1 s                                                                         |
+| Repeat one         | each round is its own play                                                             |
+| Upstream drop      | only time the new position proves was played is credited                               |
+| System sleep       | not counted as listening                                                               |
+| Seek               | counted in `seeks`; the jump itself adds no listened time                              |
+| Source             | `context` / `queue` / `autoplay` from queue entry `source`; empty if never seen queued |
+
+The play in progress is saved to `kv` every 30 s and on every change, so restarting the hub resumes the same play instead of logging it twice. The thresholds are constants until `internal/config` lands in M3.
 
 Also persists track metadata (name, creators, album, cover URLs, duration, explicit) once per URI.
 
 ### 3.5 Store (`internal/store`)
 
-SQLite (pure Go, `modernc.org/sqlite`), WAL mode, `foreign_keys=ON`, migrations embedded as SQL files.
+SQLite (pure Go, `modernc.org/sqlite`), WAL mode, `foreign_keys=ON`, migrations embedded as SQL files and tracked in `user_version`. `tracks`, `plays` and `kv` exist today; the other tables arrive with M3 and M6.
 
 ```sql
 tracks      (uri PK, entity_type, name, album_uri, album_name, creators_json, cover_json,
              duration_ms, explicit, first_seen_at, last_seen_at)
-plays       (id PK, track_uri FK, started_at, ended_at, listened_ms, completed BOOL,
-             skipped BOOL, source, context_uri, device_name)
+plays       (id PK, track_uri FK, started_at, ended_at, listened_ms, counted BOOL, completed BOOL,
+             skipped BOOL, seeks, source, context_uri, device_name, UNIQUE (track_uri, started_at))
 tokens      (id PK, name, hash UNIQUE, scopes, created_at, last_used_at, expires_at, revoked_at)
 sessions    (id PK, token_id FK, hash UNIQUE, csrf_hash, created_at, expires_at, ua, ip)
 audit_log   (id PK, at, actor, actor_kind, action, target, args_json, result, ip)
 client_certs(serial PK, name, fingerprint, not_after, revoked_at)
-kv          (key PK, value)   -- e.g. web_api refresh token (encrypted), last build expiry
+kv          (key PK, value)   -- open play; later web_api refresh token (encrypted), build expiry
 ```
 
 ### 3.6 Gateway API (`internal/api`)

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — M2 Listening logger
+
+- `soloist-hub serve` records listening history to
+  `~/.local/share/soloist-hub/hub.db` (SQLite, files `0600`). It opens no
+  network port; the gateway arrives in M3.
+- `history`, `stats top`, `data export` (CSV or JSON) and `data purge`.
+- Plays survive hub restarts, Soloist drops and system sleep without
+  duplicates or inflated listening time (rules: `docs/architecture.md` §3.4).
+- New dependency: `modernc.org/sqlite` v1.64.0 (already listed in
+  `docs/dependencies_and_plugins.md` §2).
+- README rewritten to cover only what works today.
+
+Fixed in the Soloist client (M1):
+
+- Pause, seek, track, device and option changes are sent as granular events
+  that the hub ignored, so `watch` could show stale state. They are now decoded.
+- Album names were always empty.
+- `set_repeat_context` and `set_repeat_track` lacked their `enabled` argument.
+- Reconnect backoff never reset, and the first disconnect could go unreported.
+
 ## Unreleased — M1 Upstream core & state
 
 - `internal/upstream`: Soloist WebSocket client against the empirically

@@ -92,6 +92,10 @@ Exit criteria
 
 **Goal:** accurate personal listening history.
 
+**Status:** Implemented 2026-12-15, not closed: the week of real listening
+below is still to do. `soloist-hub serve` arrives here in a logger-only form,
+because recording needs a long-running process; the gateway joins it in M3.
+
 Deliverables
 
 - `internal/store` with embedded migrations (`tracks`, `plays`, `kv`)
