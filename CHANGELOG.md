@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased — M6 Hardening and release
+## 1.0.0 — 2026-12-15
+
+First release, listed by milestone, newest first.
+
+### M6 Hardening and release
 
 - `admin` now works from other devices that have a client certificate:
   `cert issue`, `cert list`, `cert revoke`, and a list under **Access**.
@@ -12,7 +16,7 @@
 - Licensed under MIT.
 - `cert issue` needs `openssl`. No new Go or web dependencies.
 
-## Unreleased — M5 Search and text commands
+### M5 Search and text commands
 
 - Type `play album kid a`, `queue …`, `volume 30` or `next` in the dashboard
   (`/` or `Ctrl+K`), or send it to `/api/v1/intent`. Anything else searches.
@@ -22,7 +26,7 @@
 - OAuth codes and tokens are redacted from logs.
 - No new dependencies.
 
-## Unreleased — M4 Dashboard
+### M4 Dashboard
 
 - Web dashboard at `https://localhost:8443`, built into the binary: Stage,
   Queue, Stats, History, Device, Access and Settings, for desktop and phone.
@@ -35,7 +39,7 @@
   commands. `make dev` starts the dashboard with hot reload.
 - Dependencies: `uplot` and `bits-ui` removed, `axe-core` added (tests only).
 
-## Unreleased — M3 Authenticated gateway
+### M3 Authenticated gateway
 
 - `serve` now also runs an HTTPS gateway on `127.0.0.1:8443`, once
   `soloist-hub cert init` has created its certificate. TLS 1.3 only.
@@ -49,7 +53,7 @@
 - New dependency: `github.com/BurntSushi/toml` v1.6.0 (already listed in
   `docs/dependencies_and_plugins.md` §2). `make sec` and CI now run Semgrep.
 
-## Unreleased — M2 Listening logger
+### M2 Listening logger
 
 - `soloist-hub serve` records listening history to
   `~/.local/share/soloist-hub/hub.db` (SQLite, files `0600`). It opens no
@@ -71,7 +75,7 @@ Fixed in the Soloist client (M1):
 - `set_repeat_context` and `set_repeat_track` lacked their `enabled` argument.
 - Reconnect backoff never reset, and the first disconnect could go unreported.
 
-## Unreleased — M1 Upstream core & state
+### M1 Upstream core & state
 
 - `internal/upstream`: Soloist WebSocket client against the empirically
   verified wire protocol (`{"type":"command","command":…}` envelope with
@@ -102,7 +106,7 @@ Fixed in the Soloist client (M1):
   every restart (10/10; player paused for the check — daemon restarts
   reset the active-device session, track/position resync correctly).
 
-## Unreleased — M0 Foundations
+### M0 Foundations
 
 Repo scaffolded the secure way from commit 1 (docs/milestones.md):
 
