@@ -13,15 +13,14 @@ builds, runs or is planned must not leave it describing the previous
 milestone. The exit-criteria checklist under every milestone below repeats
 this rule so it cannot be skipped by reading only that section.
 
-At closure, the README update must (see the checklist in
-`README.md` § "Documentation maintenance"):
+At closure, the README update must:
 
-- [ ] Update the status banner, status/roadmap table, quick start, command
-      tables, API/config tables (where relevant) and repository layout to
-      match the finished milestone.
-- [ ] Document every newly working command/endpoint/path with a runnable
-      example, and keep every not-yet-implemented item clearly labelled
-      with its target milestone — never write planned work up as working.
+- [ ] Update the quick start, build/run command tables, configuration and
+      deployment sections (where relevant) and repository layout to match
+      the finished milestone. Keep roadmap, status and plans **out** of the
+      README — they live here and in `docs/architecture.md`.
+- [ ] Document every newly working command/endpoint/path in the README with
+      a runnable example — never write planned work up as if it works.
 - [ ] Re-check prerequisites/version pins against `go.mod`,
       `tools/versions.env`, `web/package.json` and `Makefile`.
 - [ ] Actually execute the documented build/run/verify commands (`make build`,
@@ -60,7 +59,7 @@ Exit criteria
 - `systemctl --user status soloist` healthy across reboot; device visible in Spotify app
 - `soloist ctl -w 127.0.0.1:9090 now --json` works
 - CI green on an empty `main.go`
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -80,7 +79,7 @@ Exit criteria
 
 - Kill/restart Soloist 10× during playback → hub recovers every time, state correct after resync
 - ≥ 80 % coverage on `upstream` and `state`; `go test -race` clean
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -98,7 +97,7 @@ Deliverables
 Exit criteria
 
 - One week of real listening logged with no duplicate/phantom plays (spot-checked against Spotify's own recently-played)
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -120,7 +119,7 @@ Exit criteria
 
 - Control playback from phone over LAN/VPN with a `control`-scoped token; same token cannot change volume beyond ceiling or call admin
 - `semgrep`, `gosec`, `trivy fs` clean; manual check with `curl` + browser devtools CSRF attempt fails
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -139,7 +138,7 @@ Deliverables
 Exit criteria
 
 - Dashboard usable on phone (360 px) and desktop; all controls work through the gateway with proper scopes
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -157,7 +156,7 @@ Deliverables
 Exit criteria
 
 - "play <album>", "queue <track>", "volume 30", "next" work end-to-end from the dashboard and via `curl`
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -174,7 +173,7 @@ Deliverables
 Exit criteria
 
 - `v1.0.0` tagged; artifacts verify with `cosign verify-blob`; fresh-machine install from README in < 15 min
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (status, commands, prerequisites verified by running them)
+- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 

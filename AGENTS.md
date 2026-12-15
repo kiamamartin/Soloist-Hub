@@ -32,10 +32,10 @@ make fake-soloist # start the fake Soloist WS for local work without Spotify
 ```
 
 A change is **not done** until `make lint test sec` passes. A milestone is
-**not closed** until `README.md` has been reviewed/updated for it (status,
-commands, prerequisites — verified by running them) in the same PR/series;
-see the mandatory milestone closure rule in `docs/milestones.md` and
-`README.md` § "Documentation maintenance".
+**not closed** until `README.md` has been reviewed/updated for it (commands,
+prerequisites, paths — verified by running them) in the same PR/series; see
+the mandatory milestone closure rule in `docs/milestones.md`. Keep status,
+roadmap and plans out of the README — they belong in `docs/milestones.md`.
 
 ## Repository map
 
