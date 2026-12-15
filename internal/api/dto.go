@@ -139,10 +139,17 @@ type summaryDTO struct {
 }
 
 type topDTO struct {
+	URI        string       `json:"uri"`
 	Name       string       `json:"name"`
 	Creators   []creatorDTO `json:"creators"`
+	Covers     []coverDTO   `json:"covers"`
 	Plays      int          `json:"plays"`
 	ListenedMS int64        `json:"listened_ms"`
+}
+
+type dayDTO struct {
+	Date       string `json:"date"`
+	ListenedMS int64  `json:"listened_ms"`
 }
 
 type tokenDTO struct {
@@ -188,17 +195,21 @@ func toCreators(in []bus.Creator) []creatorDTO {
 	return out
 }
 
+func toCovers(in []bus.Cover) []coverDTO {
+	out := make([]coverDTO, 0, len(in))
+	for _, c := range in {
+		out = append(out, coverDTO(c))
+	}
+	return out
+}
+
 func toTrackDTO(t *bus.Track) *trackDTO {
 	if t == nil {
 		return nil
 	}
-	covers := make([]coverDTO, 0, len(t.Covers))
-	for _, c := range t.Covers {
-		covers = append(covers, coverDTO(c))
-	}
 	return &trackDTO{
 		URI: t.URI, EntityType: t.EntityType, Name: t.Name, AlbumURI: t.AlbumURI, Album: t.AlbumName,
-		Creators: toCreators(t.Creators), Covers: covers, DurationMS: t.DurationMS, Explicit: t.Explicit,
+		Creators: toCreators(t.Creators), Covers: toCovers(t.Covers), DurationMS: t.DurationMS, Explicit: t.Explicit,
 	}
 }
 

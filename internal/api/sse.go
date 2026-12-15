@@ -49,7 +49,7 @@ func (s *Server) getEvents(c *call) (any, error) {
 	}
 	defer s.closeStream(c.id.TokenID)
 	s.record(route{action: "events"}, c, nil) // now, not when it ends
-	c.stream = true
+	c.written = true
 
 	rc := http.NewResponseController(c.w)
 	_ = rc.SetReadDeadline(time.Time{}) // outlive the server's ReadTimeout

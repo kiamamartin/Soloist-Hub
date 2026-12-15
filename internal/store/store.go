@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
@@ -39,10 +40,12 @@ type Play struct {
 	DeviceName string
 }
 
-// TopEntry is one row of a top-tracks or top-artists ranking.
+// TopEntry is one row of a ranking.
 type TopEntry struct {
+	URI        string
 	Name       string
 	Creators   []bus.Creator // tracks only
+	Covers     []bus.Cover   // tracks and albums
 	Plays      int
 	ListenedMS int64
 }
@@ -172,9 +175,17 @@ func (s *Store) RecordPlay(ctx context.Context, p Play) error {
 	})
 }
 
-// History returns plays newest first; limit <= 0 means all. A non-zero before
-// pages to plays started earlier than that.
-func (s *Store) History(ctx context.Context, limit int, before time.Time) ([]Play, error) {
+// HistoryQuery selects plays. The zero value selects all of them.
+type HistoryQuery struct {
+	Limit   int       // 0 means no limit
+	Before  time.Time // only plays started earlier, for paging
+	Text    string    // part of a track or creator name
+	Skipped bool      // only skipped plays
+}
+
+// History returns the matching plays, newest first.
+func (s *Store) History(ctx context.Context, q HistoryQuery) ([]Play, error) {
+	limit, before, text := q.Limit, toMS(q.Before), strings.ToLower(q.Text)
 	if limit <= 0 {
 		limit = -1 // SQLite: no limit
 	}
@@ -183,8 +194,11 @@ func (s *Store) History(ctx context.Context, limit int, before time.Time) ([]Pla
 			t.cover_json, t.duration_ms, t.explicit, p.started_at, p.ended_at, p.listened_ms,
 			p.counted, p.completed, p.skipped, p.seeks, p.source, p.context_uri, p.device_name
 		FROM plays p JOIN tracks t ON t.uri = p.track_uri
-		WHERE ? = 0 OR p.started_at < ?
-		ORDER BY p.started_at DESC, p.id DESC LIMIT ?`, toMS(before), toMS(before), limit)
+		WHERE (? = 0 OR p.started_at < ?) AND (NOT ? OR p.skipped)
+			AND (? = '' OR instr(lower(t.name), ?) OR EXISTS (
+				SELECT 1 FROM json_each(t.creators_json) c WHERE instr(lower(c.value ->> 'Name'), ?)))
+		ORDER BY p.started_at DESC, p.id DESC LIMIT ?`,
+		before, before, q.Skipped, text, text, text, limit)
 	if err != nil {
 		return nil, fmt.Errorf("store: query history: %w", err)
 	}
@@ -215,7 +229,7 @@ func (s *Store) History(ctx context.Context, limit int, before time.Time) ([]Pla
 // TopTracks ranks tracks by counted plays started at or after since.
 func (s *Store) TopTracks(ctx context.Context, since time.Time, limit int) ([]TopEntry, error) {
 	return s.top(ctx, `
-		SELECT t.name, t.creators_json, count(*) AS n, sum(p.listened_ms) AS ms
+		SELECT t.uri, t.name, t.creators_json, t.cover_json, count(*) AS n, sum(p.listened_ms) AS ms
 		FROM plays p JOIN tracks t ON t.uri = p.track_uri
 		WHERE p.counted AND p.started_at >= ?
 		GROUP BY t.uri ORDER BY n DESC, ms DESC, t.uri LIMIT ?`, since, limit)
@@ -224,10 +238,19 @@ func (s *Store) TopTracks(ctx context.Context, since time.Time, limit int) ([]To
 // TopArtists ranks creators by counted plays; a play counts for each creator.
 func (s *Store) TopArtists(ctx context.Context, since time.Time, limit int) ([]TopEntry, error) {
 	return s.top(ctx, `
-		SELECT c.value ->> 'Name', 'null', count(*) AS n, sum(p.listened_ms) AS ms
+		SELECT c.value ->> 'URI', c.value ->> 'Name', 'null', 'null', count(*) AS n, sum(p.listened_ms) AS ms
 		FROM plays p JOIN tracks t ON t.uri = p.track_uri, json_each(t.creators_json) c
-		WHERE p.counted AND p.started_at >= ?
+		WHERE p.counted AND p.started_at >= ? AND c.value ->> 'Name' IS NOT NULL
 		GROUP BY c.value ->> 'URI' ORDER BY n DESC, ms DESC, c.value ->> 'URI' LIMIT ?`, since, limit)
+}
+
+// TopAlbums ranks albums by counted plays.
+func (s *Store) TopAlbums(ctx context.Context, since time.Time, limit int) ([]TopEntry, error) {
+	return s.top(ctx, `
+		SELECT t.album_uri, t.album_name, 'null', t.cover_json, count(*) AS n, sum(p.listened_ms) AS ms
+		FROM plays p JOIN tracks t ON t.uri = p.track_uri
+		WHERE p.counted AND p.started_at >= ? AND t.album_uri != ''
+		GROUP BY t.album_uri ORDER BY n DESC, ms DESC, t.album_uri LIMIT ?`, since, limit)
 }
 
 func (s *Store) top(ctx context.Context, query string, since time.Time, limit int) ([]TopEntry, error) {
@@ -239,12 +262,12 @@ func (s *Store) top(ctx context.Context, query string, since time.Time, limit in
 	var out []TopEntry
 	for rows.Next() {
 		var e TopEntry
-		var creators []byte
-		if err := rows.Scan(&e.Name, &creators, &e.Plays, &e.ListenedMS); err != nil {
+		var creators, covers []byte
+		if err := rows.Scan(&e.URI, &e.Name, &creators, &covers, &e.Plays, &e.ListenedMS); err != nil {
 			return nil, fmt.Errorf("store: scan top: %w", err)
 		}
-		if err := json.Unmarshal(creators, &e.Creators); err != nil {
-			return nil, fmt.Errorf("store: decode creators: %w", err)
+		if err := errors.Join(json.Unmarshal(creators, &e.Creators), json.Unmarshal(covers, &e.Covers)); err != nil {
+			return nil, fmt.Errorf("store: decode track metadata: %w", err)
 		}
 		out = append(out, e)
 	}
@@ -279,20 +302,55 @@ func (s *Store) Summarise(ctx context.Context, since time.Time) (Summary, error)
 // Sunday first. A play counts towards the hour it started in.
 func (s *Store) Heatmap(ctx context.Context, since time.Time, loc *time.Location) ([7][24]int64, error) {
 	var out [7][24]int64
+	err := s.eachPlay(ctx, since, func(started time.Time, listenedMS int64) {
+		t := started.In(loc)
+		out[t.Weekday()][t.Hour()] += listenedMS
+	})
+	return out, err
+}
+
+// Day is the listening on one calendar day.
+type Day struct {
+	Date       string // YYYY-MM-DD
+	ListenedMS int64
+}
+
+// Daily returns one entry per calendar day from first to last in their time
+// zone, silent days included. A play counts towards the day it started on.
+func (s *Store) Daily(ctx context.Context, first, last time.Time) ([]Day, error) {
+	y, m, d := first.Date()
+	var out []Day
+	index := map[string]int{}
+	for i := 0; ; i++ {
+		day := time.Date(y, m, d+i, 12, 0, 0, 0, first.Location()).Format(time.DateOnly)
+		if day > last.Format(time.DateOnly) {
+			break
+		}
+		index[day] = len(out)
+		out = append(out, Day{Date: day})
+	}
+	err := s.eachPlay(ctx, time.Date(y, m, d, 0, 0, 0, 0, first.Location()), func(started time.Time, listenedMS int64) {
+		if i, ok := index[started.In(first.Location()).Format(time.DateOnly)]; ok {
+			out[i].ListenedMS += listenedMS
+		}
+	})
+	return out, err
+}
+
+func (s *Store) eachPlay(ctx context.Context, since time.Time, fn func(started time.Time, listenedMS int64)) error {
 	rows, err := s.db.QueryContext(ctx, "SELECT started_at, listened_ms FROM plays WHERE started_at >= ?", since.UnixMilli())
 	if err != nil {
-		return out, fmt.Errorf("store: heatmap: %w", err)
+		return fmt.Errorf("store: query plays: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var started, listened int64
 		if err := rows.Scan(&started, &listened); err != nil {
-			return out, fmt.Errorf("store: scan heatmap: %w", err)
+			return fmt.Errorf("store: scan play: %w", err)
 		}
-		t := time.UnixMilli(started).In(loc)
-		out[t.Weekday()][t.Hour()] += listened
+		fn(time.UnixMilli(started), listened)
 	}
-	return out, rows.Err()
+	return rows.Err()
 }
 
 // PurgeHistory irreversibly deletes all plays, tracks and the saved

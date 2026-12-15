@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"soloist-hub/internal/auth"
@@ -83,6 +84,10 @@ func newEnv(t *testing.T) *env {
 		Hosts: []string{"localhost", "127.0.0.1", "hub.local"}, MaxVolume: 80, Version: "test",
 		Store: st, State: e.state, Bus: e.bus, Soloist: e.soloist, Clock: e.clock,
 		Logger: slog.New(slog.DiscardHandler),
+		Dashboard: fstest.MapFS{
+			"index.html":    {Data: []byte("<!doctype html><title>hub</title>")},
+			"assets/app.js": {Data: []byte("export {}")},
+		},
 	})
 	e.h = e.srv.Handler()
 	e.state.Apply(bus.Event{Kind: bus.KindUpstreamUp})
@@ -176,7 +181,7 @@ func (e *env) audited(action, result string) bool {
 
 func (rt route) request() (method, path string) {
 	method, path, _ = strings.Cut(rt.pattern, " ")
-	return method, strings.ReplaceAll(path, "{id}", "1")
+	return method, strings.NewReplacer("{id}", "1", "{$}", "", "{file}", "app.js").Replace(path)
 }
 
 // Every protected endpoint must refuse missing credentials, wrong scopes and
@@ -187,7 +192,7 @@ func TestEveryRouteIsProtected(t *testing.T) {
 		t.Run(rt.pattern, func(t *testing.T) {
 			if rt.public {
 				e := newEnv(t)
-				for range 100 {
+				for range 200 {
 					if w := e.do(method, path, ""); w.Code == http.StatusTooManyRequests {
 						if !e.audited(rt.action, "rate_limited") {
 							t.Fatal("429 not audited")
@@ -558,7 +563,7 @@ func TestAdminNeedsThisMachine(t *testing.T) {
 
 func TestSecurityHeaders(t *testing.T) {
 	e := newEnv(t)
-	for _, path := range []string{"/", "/api/v1/health", "/nope"} {
+	for _, path := range []string{"/api/v1/state", "/api/v1/health", "/nope"} {
 		h := e.do("GET", path, "", header("Host", "hub.local")).Header()
 		for k, want := range map[string]string{
 			"Content-Security-Policy": "frame-ancestors 'none'", "X-Content-Type-Options": "nosniff",
@@ -608,7 +613,7 @@ func TestBadParameters(t *testing.T) {
 	e := newEnv(t)
 	secret := bearer(e.token(allScopes))
 	for _, path := range []string{
-		"/queue?limit=0", "/queue?limit=81", "/history?limit=x", "/history?before=-1", "/stats/top?by=album",
+		"/queue?limit=0", "/queue?limit=81", "/history?limit=x", "/history?before=-1", "/stats/top?by=genre",
 		"/stats/summary?days=0", "/admin/audit?limit=501",
 	} {
 		e.want(e.do("GET", "/api/v1"+path, "", secret), 400, "bad_request")

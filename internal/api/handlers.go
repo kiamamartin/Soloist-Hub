@@ -31,6 +31,7 @@ func init() { // init, because the handlers refer to Server methods
 		{pattern: "GET /api/v1/stats/summary", scope: auth.ScopeRead, class: classRead, action: "stats.summary", handle: (*Server).getSummary},
 		{pattern: "GET /api/v1/stats/top", scope: auth.ScopeRead, class: classRead, action: "stats.top", handle: (*Server).getTop},
 		{pattern: "GET /api/v1/stats/heatmap", scope: auth.ScopeRead, class: classRead, action: "stats.heatmap", handle: (*Server).getHeatmap},
+		{pattern: "GET /api/v1/stats/daily", scope: auth.ScopeRead, class: classRead, action: "stats.daily", handle: (*Server).getDaily},
 
 		// Scope and class depend on the command: see the allowlist.
 		{pattern: "POST /api/v1/commands", action: "command", handle: (*Server).postCommand},
@@ -42,6 +43,10 @@ func init() { // init, because the handlers refer to Server methods
 		{pattern: "GET /api/v1/admin/sessions", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.sessions.list", handle: (*Server).getSessions},
 		{pattern: "DELETE /api/v1/admin/sessions/{id}", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.sessions.delete", handle: (*Server).deleteAdminSession},
 		{pattern: "GET /api/v1/admin/audit", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.audit.read", handle: (*Server).getAudit},
+
+		// The dashboard's files hold no data, so they need no credentials.
+		{pattern: "GET /{$}", class: classStatic, public: true, static: true, action: "dashboard", handle: (*Server).getIndex},
+		{pattern: "GET /assets/{file}", class: classStatic, public: true, static: true, action: "dashboard", handle: (*Server).getAsset},
 	}
 }
 
@@ -165,7 +170,17 @@ func (s *Server) getHistory(c *call) (any, error) {
 	if before > 0 {
 		cursor = time.UnixMilli(before)
 	}
-	plays, err := s.cfg.Store.History(c.r.Context(), int(limit), cursor)
+	query := c.r.URL.Query()
+	text, skipped := query.Get("q"), query.Get("skipped")
+	if len(text) > 200 {
+		return nil, badRequest("q must be at most 200 bytes.")
+	}
+	if skipped != "" && skipped != "true" && skipped != "false" {
+		return nil, badRequest("skipped must be true or false.")
+	}
+	plays, err := s.cfg.Store.History(c.r.Context(), store.HistoryQuery{
+		Limit: int(limit), Before: cursor, Text: text, Skipped: skipped == "true",
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -218,8 +233,10 @@ func (s *Server) getTop(c *call) (any, error) {
 	case "", "track":
 	case "artist":
 		query = s.cfg.Store.TopArtists
+	case "album":
+		query = s.cfg.Store.TopAlbums
 	default:
-		return nil, badRequest("by must be track or artist.")
+		return nil, badRequest("by must be track, artist or album.")
 	}
 	top, err := query(c.r.Context(), since, int(limit))
 	if err != nil {
@@ -227,9 +244,30 @@ func (s *Server) getTop(c *call) (any, error) {
 	}
 	out := make([]topDTO, 0, len(top))
 	for _, e := range top {
-		out = append(out, topDTO{Name: e.Name, Creators: toCreators(e.Creators), Plays: e.Plays, ListenedMS: e.ListenedMS})
+		out = append(out, topDTO{
+			URI: e.URI, Name: e.Name, Creators: toCreators(e.Creators), Covers: toCovers(e.Covers),
+			Plays: e.Plays, ListenedMS: e.ListenedMS,
+		})
 	}
 	return map[string]any{"entries": out}, nil
+}
+
+// getDaily returns the last n calendar days in the hub's time zone.
+func (s *Server) getDaily(c *call) (any, error) {
+	days, err := c.intParam("days", 30, 1, 366)
+	if err != nil {
+		return nil, err
+	}
+	now := s.cfg.Clock.Now().In(time.Local)
+	daily, err := s.cfg.Store.Daily(c.r.Context(), now.AddDate(0, 0, 1-int(days)), now)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dayDTO, 0, len(daily))
+	for _, d := range daily {
+		out = append(out, dayDTO(d))
+	}
+	return map[string]any{"days": out}, nil
 }
 
 func (s *Server) getHeatmap(c *call) (any, error) {
@@ -335,7 +373,8 @@ func (s *Server) postPairingCode(c *call) (any, error) {
 		return nil, err
 	}
 	c.status = http.StatusCreated
-	return map[string]any{"code": code, "expires_at": expires.UTC()}, nil
+	// hosts lets the dashboard build a link that works from another device.
+	return map[string]any{"code": code, "expires_at": expires.UTC(), "hosts": s.remoteHosts()}, nil
 }
 
 func (s *Server) getSessions(c *call) (any, error) {

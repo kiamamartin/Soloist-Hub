@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math"
 	"mime"
@@ -60,6 +61,7 @@ type Config struct {
 	Soloist   Soloist
 	Clock     clock.Clock
 	Logger    *slog.Logger
+	Dashboard fs.FS // the built web app, or nil
 }
 
 // Server is the gateway.
@@ -79,9 +81,10 @@ type Server struct {
 	streams map[int64]int // open SSE streams by token
 }
 
-// Rate-limit classes. Public and login are counted per IP, the rest per token.
+// Rate-limit classes. Public, static and login are counted per IP, the rest per token.
 const (
 	classPublic  = "public"
+	classStatic  = "static"
 	classLogin   = "login"
 	classRead    = "read"
 	classControl = "control"
@@ -99,6 +102,7 @@ func New(cfg Config) *Server {
 		lockout: ratelimit.NewLockout(cfg.Clock),
 		limits: map[string]*ratelimit.Limiter{
 			classPublic:  limit(60, 20),
+			classStatic:  limit(600, 120),
 			classLogin:   limit(10, 5),
 			classRead:    limit(240, 60),
 			classControl: limit(30, 5),
@@ -191,7 +195,7 @@ type call struct {
 	target  string        // for the audit log
 	args    any           // for the audit log; never credentials
 	audited bool
-	stream  bool // the handler wrote the response itself
+	written bool // the handler wrote the response itself
 }
 
 // route is one endpoint. Everything except a public route needs credentials.
@@ -200,6 +204,7 @@ type route struct {
 	scope   string // "" = any valid credential, or checked per command
 	class   string // "" = charged by the handler
 	public  bool
+	static  bool   // a dashboard file: links from other sites may open it
 	action  string // audit name
 	handle  func(*Server, *call) (any, error)
 }
@@ -267,7 +272,7 @@ func (s *Server) dispatch(rt route, w http.ResponseWriter, r *http.Request) {
 	if !c.audited {
 		s.record(rt, c, err)
 	}
-	if c.stream {
+	if c.written {
 		return
 	}
 	if err != nil {
@@ -284,7 +289,7 @@ func (s *Server) dispatch(rt route, w http.ResponseWriter, r *http.Request) {
 
 // run applies the checks in order. docs/architecture.md §3.6 lists them.
 func (s *Server) run(rt route, c *call) (any, error) {
-	if err := checkOrigin(c.r); err != nil {
+	if err := checkOrigin(c.r); err != nil && !rt.static {
 		return nil, err
 	}
 	if rt.public {

@@ -1,5 +1,5 @@
 // Package web embeds the built Svelte dashboard (web/dist) into the hub
-// binary. The API serves it from M3; the dashboard itself lands in M4.
+// binary. internal/api serves it.
 package web
 
 import "embed"

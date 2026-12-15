@@ -60,14 +60,14 @@ func TestHistoryRoundTripAndReopen(t *testing.T) {
 	}
 
 	s = open(t, path) // migrations must not run twice
-	got, err := s.History(t.Context(), 0, time.Time{})
+	got, err := s.History(t.Context(), HistoryQuery{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []Play{b, a}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("history:\n got %+v\nwant %+v", got, want)
 	}
-	if got, _ := s.History(t.Context(), 1, time.Time{}); len(got) != 1 {
+	if got, _ := s.History(t.Context(), HistoryQuery{Limit: 1}); len(got) != 1 {
 		t.Fatalf("limit 1 returned %d plays", len(got))
 	}
 }
@@ -98,12 +98,13 @@ func TestTop(t *testing.T) {
 		play("a", time.Hour, 70_000, true, "X", "Y"),
 		play("b", 2*time.Hour, 190_000, true, "X"),
 		play("c", 3*time.Hour, 5_000, false, "X"), // skipped: not ranked
+		play("d", 4*time.Hour, 40_000, true),      // podcasts can have no creators
 	)
 	tracks, err := s.TopTracks(t.Context(), start, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tracks) != 2 || tracks[0].Name != "a" || tracks[0].Plays != 2 ||
+	if len(tracks) != 3 || tracks[0].Name != "a" || tracks[0].Plays != 2 ||
 		tracks[0].ListenedMS != 130_000 || len(tracks[0].Creators) != 2 {
 		t.Fatalf("top tracks = %+v", tracks)
 	}
@@ -111,8 +112,66 @@ func TestTop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []TopEntry{{Name: "X", Plays: 3, ListenedMS: 320_000}, {Name: "Y", Plays: 2, ListenedMS: 130_000}}; !reflect.DeepEqual(artists, want) {
+	if want := []TopEntry{
+		{URI: "spotify:artist:X", Name: "X", Plays: 3, ListenedMS: 320_000},
+		{URI: "spotify:artist:Y", Name: "Y", Plays: 2, ListenedMS: 130_000},
+	}; !reflect.DeepEqual(artists, want) {
 		t.Fatalf("top artists = %+v, want %+v", artists, want)
+	}
+	albums, err := s.TopAlbums(t.Context(), start, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(albums) != 1 || albums[0].Name != "Album" || albums[0].Plays != 4 || len(albums[0].Covers) != 1 {
+		t.Fatalf("top albums = %+v", albums)
+	}
+}
+
+func TestHistoryFilters(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	record(t, s, play("Alpha", 0, 60_000, true, "Xeno"), play("Beta", time.Hour, 5_000, false, "Yara"), play("50%", 2*time.Hour, 60_000, true))
+	for _, tc := range []struct {
+		q    HistoryQuery
+		want string
+	}{
+		{HistoryQuery{}, "50%,Beta,Alpha"},
+		{HistoryQuery{Text: "alPH"}, "Alpha"},
+		{HistoryQuery{Text: "yar"}, "Beta"},
+		{HistoryQuery{Text: "%"}, "50%"},           // not a wildcard
+		{HistoryQuery{Text: "spotify:artist"}, ""}, // names only
+		{HistoryQuery{Skipped: true}, "Beta"},
+		{HistoryQuery{Before: start.Add(time.Hour)}, "Alpha"},
+		{HistoryQuery{Limit: 2}, "50%,Beta"},
+	} {
+		got, err := s.History(t.Context(), tc.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, p := range got {
+			names = append(names, p.Track.Name)
+		}
+		if strings.Join(names, ",") != tc.want {
+			t.Errorf("%+v: got %v, want %s", tc.q, names, tc.want)
+		}
+	}
+}
+
+func TestDailyFillsGapsInLocalTime(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "hub.db"))
+	zone := time.FixedZone("", 3*3600)
+	at := func(day, hour int) time.Duration { return time.Date(2026, 3, day, hour, 30, 0, 0, zone).Sub(start) }
+	record(t, s,
+		play("before", at(1, 23), 1, true),
+		play("a", at(2, 0), 10, true), // still 1 March in UTC
+		play("b", at(4, 23), 20, true),
+		play("c", at(4, 1), 5, false))
+	got, err := s.Daily(t.Context(), time.Date(2026, 3, 2, 22, 0, 0, 0, zone), time.Date(2026, 3, 4, 9, 0, 0, 0, zone))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []Day{{"2026-03-02", 10}, {"2026-03-03", 0}, {"2026-03-04", 25}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("daily = %+v, want %+v", got, want)
 	}
 }
 
@@ -126,7 +185,7 @@ func TestPurgeLeavesNothingBehind(t *testing.T) {
 	if n, err := s.PurgeHistory(t.Context()); err != nil || n != 1 {
 		t.Fatalf("purge = %d, %v", n, err)
 	}
-	if got, err := s.History(t.Context(), 0, time.Time{}); err != nil || len(got) != 0 {
+	if got, err := s.History(t.Context(), HistoryQuery{}); err != nil || len(got) != 0 {
 		t.Fatalf("history after purge = %v, %v", got, err)
 	}
 	for _, f := range []string{path, path + "-wal"} {

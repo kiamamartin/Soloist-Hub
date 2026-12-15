@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -26,6 +27,7 @@ import (
 	"soloist-hub/internal/state"
 	"soloist-hub/internal/store"
 	"soloist-hub/internal/upstream"
+	"soloist-hub/web"
 )
 
 // pruneEvery is how often old audit entries and dead sessions are deleted and
@@ -35,11 +37,11 @@ const pruneEvery = 6 * time.Hour
 // runServe runs the hub in the foreground: the listening logger, and the
 // HTTPS gateway once `cert init` has been run.
 func runServe(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	wsAddr := fs.String("ws", "127.0.0.1:9090", "Soloist WebSocket address (loopback only)")
-	dbPath, cfgPath := dbFlag(fs), configFlag(fs)
-	soloistBin := fs.String("soloist-bin", defaultSoloistBin(), "Soloist binary, to read its build date")
-	if err := fs.Parse(args); err != nil {
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	wsAddr := flags.String("ws", "127.0.0.1:9090", "Soloist WebSocket address (loopback only)")
+	dbPath, cfgPath := dbFlag(flags), configFlag(flags)
+	soloistBin := flags.String("soloist-bin", defaultSoloistBin(), "Soloist binary, to read its build date")
+	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -92,9 +94,13 @@ func runServe(args []string) error {
 	if time.Until(cert.Leaf.NotAfter) < auth.CertWarning {
 		log.Warn("TLS certificate expires soon; run `soloist-hub cert init` and restart", "expires", cert.Leaf.NotAfter)
 	}
+	dashboard, err := fs.Sub(web.Dist, "dist")
+	if err != nil {
+		return fmt.Errorf("serve: dashboard: %w", err)
+	}
 	gateway := api.New(api.Config{
 		Hosts: cfg.Hosts(), MaxVolume: cfg.MaxVolume, Version: version,
-		Store: st, State: live, Bus: b, Soloist: client, Clock: clock.Real{}, Logger: log,
+		Store: st, State: live, Bus: b, Soloist: client, Clock: clock.Real{}, Logger: log, Dashboard: dashboard,
 	})
 	wg.Go(func() { housekeeping(ctx, st, gateway, *soloistBin, log) })
 	log.Info("gateway listening", "addr", cfg.Listen)
