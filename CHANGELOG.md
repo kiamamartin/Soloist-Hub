@@ -24,11 +24,12 @@
 - New dependency: `github.com/coder/websocket` v1.8.16 (already listed in
   `docs/dependencies_and_plugins.md` §2).
 - Tests: `go test -race` clean; coverage upstream 86 %, state 93 %
-  (exit-criteria target ≥ 80 %). Automated kill/restart recovery: client
-  survives 10 fake-daemon restarts and resyncs correct state each time.
-  Remaining manual check before closing M1: kill/restart the real
-  `soloist.service` 10× during playback and confirm recovery (not run
-  against the live session during development).
+  (exit-criteria target ≥ 80 %). Kill/restart recovery verified both
+  automatically (10 fake-daemon restarts, correct resync each time) and
+  against the real daemon on 2026-12-15: `soloist.service` restarted 10×,
+  `soloist-hub watch` reconnected and matched `soloist ctl now` after
+  every restart (10/10; player paused for the check — daemon restarts
+  reset the active-device session, track/position resync correctly).
 
 ## Unreleased — M0 Foundations
 

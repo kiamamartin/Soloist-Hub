@@ -16,3 +16,10 @@ id = "hub-token"
 description = "soloist-hub token (shub_ prefix)"
 regex = '''shub_[A-Za-z0-9_\-]{8,}'''
 tags = ["key", "token"]
+
+# Test fixtures only: internal/logx tests use obviously-fake spak_/shub_
+# shaped strings to prove redaction removes them. No real secret matches
+# those exact test values.
+[allowlists]
+description = "Fake test secrets in logx tests"
+paths = ['''internal/logx/logx_test\.go''']

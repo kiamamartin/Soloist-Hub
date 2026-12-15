@@ -67,6 +67,11 @@ Exit criteria
 
 **Goal:** the hub reliably mirrors Soloist's state.
 
+**Status:** Complete (2026-12-15). All deliverables implemented; coverage
+upstream 86 %, state 93 %, `go test -race` clean; real-daemon exit check
+passed 10/10 (see Exit criteria). README updated in the same change set per
+the closure rule above.
+
 Deliverables
 
 - `internal/upstream`: connect, typed decode of all documented events, reconnect w/ backoff+jitter, resync (`get_state`, `get_queue`) on reconnect, frame size limits
@@ -77,9 +82,9 @@ Deliverables
 
 Exit criteria
 
-- Kill/restart Soloist 10× during playback → hub recovers every time, state correct after resync
+- Kill/restart Soloist 10× during playback → hub recovers every time, state correct after resync — ✅ verified 2026-12-15: `soloist.service` restarted 10× against the real daemon; `soloist-hub watch` reconnected and matched `soloist ctl now` track/state after every restart (10/10). Player was paused for the check; daemon restarts reset the active-device session (re-activate from any Spotify app), while track/position state resyncs correctly.
 - ≥ 80 % coverage on `upstream` and `state`; `go test -race` clean
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
+- [x] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
