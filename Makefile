@@ -22,6 +22,7 @@ build: web-build
 
 web-build:
 	$(BUN) install --frozen-lockfile --cwd web
+	rm -rf web/dist/assets
 	$(BUN) run --cwd web build
 
 ## test: Go race tests + web unit tests (race needs cgo; the shipped binary stays CGO_ENABLED=0)
@@ -29,19 +30,19 @@ test:
 	CGO_ENABLED=1 $(GO) test -race ./...
 	$(BUN) run --cwd web test
 
-## e2e: Playwright against a fake Soloist (M4)
-e2e:
-	@echo "make e2e: not until M4 (fake Soloist lands in M1, Playwright in M4)" >&2
-	@exit 1
+## e2e: Playwright against the real hub binary and a fake Soloist
+## (once: cd web && node node_modules/@playwright/test/cli.js install --only-shell chromium)
+e2e: build
+	$(GO) build -o bin/fake-soloist ./cmd/fake-soloist
+	cd web && node node_modules/@playwright/test/cli.js test
 
 ## fake-soloist: start the fake Soloist WS for local work without Spotify (M1)
 fake-soloist:
 	$(GO) run ./cmd/fake-soloist --fixtures internal/upstream/fixtures
 
-## dev: hub against local Soloist + vite dev server with proxy (needs M3 serve)
+## dev: vite dev server on http://localhost:5173, using the running hub's API
 dev:
-	@echo "make dev: not until M3 (soloist-hub serve)" >&2
-	@exit 1
+	$(BUN) run --cwd web dev
 
 ## lint: gofumpt, vet, staticcheck, golangci-lint, eslint, svelte-check, prettier
 lint:
