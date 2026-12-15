@@ -151,7 +151,14 @@ make build                # bun install (frozen lockfile) + web build + go build
 ```bash
 ./bin/soloist-hub --version   # print the embedded version
 ./bin/soloist-hub --help      # print usage
+./bin/soloist-hub watch [--ws 127.0.0.1:9090]   # live terminal view of playback state
 ```
+
+`watch` mirrors Soloist state in the terminal (track, interpolated
+progress, volume/options, queue) and reconnects automatically. Without a
+real Soloist nearby, `make fake-soloist` serves a fake daemon on
+`127.0.0.1:19090` replaying recorded fixtures — point `watch` at it with
+`--ws 127.0.0.1:19090`.
 
 Playback is controlled from the Spotify apps (Soloist registers as a Spotify
 Connect device) and inspected with
@@ -164,17 +171,18 @@ modes are specified in [`docs/milestones.md`](docs/milestones.md) and
 All tasks are driven by the [`Makefile`](Makefile). A change is **not done**
 until `make lint test sec` passes.
 
-| Command            | What it does                                                                                                            |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `make build`       | Web build (`bun install --frozen-lockfile` + Vite) + static Go binary → `./bin/soloist-hub`                             |
-| `make web-build`   | Build only the Svelte frontend into `web/dist`                                                                          |
-| `make test`        | `go test -race ./...` (host-only `CGO_ENABLED=1`; the shipped binary stays `CGO_ENABLED=0`) + web unit tests (`vitest`) |
-| `make lint`        | `gofumpt -l -d`, `go vet`, `staticcheck`, `golangci-lint`, ESLint, `svelte-check`, Prettier repo check                  |
-| `make sec`         | `govulncheck`, `gosec`, `osv-scanner`, `gitleaks`, `bun audit --audit-level=high`                                       |
-| `make tools`       | Install pinned dev tools from `tools/versions.env` into `~/go/bin`                                                      |
-| `make deps-update` | Bump Go + web deps & toolchain to latest, then `lint + test + sec` (see `docs/dependencies_and_plugins.md` §5)          |
-| `make clean`       | Remove `bin/` and `web/dist/*`                                                                                          |
-| `make all`         | Alias for `make build`                                                                                                  |
+| Command             | What it does                                                                                                            |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `make build`        | Web build (`bun install --frozen-lockfile` + Vite) + static Go binary → `./bin/soloist-hub`                             |
+| `make web-build`    | Build only the Svelte frontend into `web/dist`                                                                          |
+| `make test`         | `go test -race ./...` (host-only `CGO_ENABLED=1`; the shipped binary stays `CGO_ENABLED=0`) + web unit tests (`vitest`) |
+| `make lint`         | `gofumpt -l -d`, `go vet`, `staticcheck`, `golangci-lint`, ESLint, `svelte-check`, Prettier repo check                  |
+| `make sec`          | `govulncheck`, `gosec`, `osv-scanner`, `gitleaks`, `bun audit --audit-level=high`                                       |
+| `make tools`        | Install pinned dev tools from `tools/versions.env` into `~/go/bin`                                                      |
+| `make deps-update`  | Bump Go + web deps & toolchain to latest, then `lint + test + sec` (see `docs/dependencies_and_plugins.md` §5)          |
+| `make clean`        | Remove `bin/` and `web/dist/*`                                                                                          |
+| `make all`          | Alias for `make build`                                                                                                  |
+| `make fake-soloist` | Serve a fake Soloist WebSocket on `127.0.0.1:19090` replaying fixtures (local dev without Spotify)                      |
 
 `make lint` and `make sec` need `make tools` first. Frontend-only shortcuts
 (from `web/`): `bun run dev`, `bun run build`, `bun run test`, `bun run lint`,

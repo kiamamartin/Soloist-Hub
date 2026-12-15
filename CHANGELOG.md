@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased — M1 Upstream core & state
+
+- `internal/upstream`: Soloist WebSocket client against the empirically
+  verified wire protocol (`{"type":"command","command":…}` envelope with
+  flat args; greeting `auth_state` + `playback_state`; `get_state` /
+  `get_queue` resync on every (re)connect; 1 MiB frame cap; reconnect with
+  exponential backoff + jitter, 250 ms → 30 s; loopback-only URL validation;
+  outbound commands serialised through one writer goroutine). Unknown event
+  types are counted/logged, never fatal.
+- `internal/bus`: typed pub/sub with bounded per-subscriber buffers, drop
+  counting, and a blocking policy reserved for the logger.
+- `internal/state`: materialised snapshot with position interpolation
+  (`position_ms + (now − timestamp_ms) × speed`, clamped), fed by a single
+  writer goroutine via an injected clock (`internal/clock`).
+- `soloist-hub watch [--ws 127.0.0.1:9090]`: live terminal view (track,
+  interpolated progress, volume/options, queue). Verified live against
+  Soloist 2.0.0.27 on `127.0.0.1:9090`.
+- `internal/upstream/fakesoloist` + `cmd/fake-soloist` (`make fake-soloist`,
+  default `127.0.0.1:19090`): test/dev server replaying scrubbed fixtures
+  (`internal/upstream/fixtures/*.jsonl`, recorded via `soloist ctl trace`
+  and a raw WS probe, device/user data scrubbed).
+- New dependency: `github.com/coder/websocket` v1.8.16 (already listed in
+  `docs/dependencies_and_plugins.md` §2).
+- Tests: `go test -race` clean; coverage upstream 86 %, state 93 %
+  (exit-criteria target ≥ 80 %). Automated kill/restart recovery: client
+  survives 10 fake-daemon restarts and resyncs correct state each time.
+  Remaining manual check before closing M1: kill/restart the real
+  `soloist.service` 10× during playback and confirm recovery (not run
+  against the live session during development).
+
 ## Unreleased — M0 Foundations
 
 Repo scaffolded the secure way from commit 1 (docs/milestones.md):
