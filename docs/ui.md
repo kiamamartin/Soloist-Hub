@@ -121,7 +121,7 @@ The artwork-led backdrop, frosted panels with hairline borders, floating player 
 - Tokens table: name, scopes (chips), last used, expiry, revoke.
 - Create a token: the secret is shown once.
 - Create a pairing code: shown with its countdown and a QR code of the login link.
-- Client certificates (M6): issue, download `.p12`, revoke.
+- Client certificates: list and revoke. Issuing is CLI-only (`security.md` §4).
 - Audit log: time, who, action, result, address; text filter.
 - Active sessions: device/UA, IP, last seen, kill session.
 
@@ -167,7 +167,6 @@ The artwork-led backdrop, frosted panels with hairline borders, floating player 
 
 | Planned                                                 | Status                                                                |
 | ------------------------------------------------------- | --------------------------------------------------------------------- |
-| Client certificates                                     | M6                                                                    |
 | CSV download in the browser                             | use `soloist-hub data export`                                         |
 | Date picker, top source, completion chart, audit export | left out; add when missed                                             |
 | "Dim stage" theme                                       | the browser's contrast and transparency settings are followed instead |

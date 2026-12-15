@@ -16,6 +16,8 @@ it and:
   exports and deletes it
 - shows what is playing, live in the terminal
 
+![The dashboard: changing track and volume by typing, then the queue, statistics and history](docs/demo.webp)
+
 ```
 Spotify apps ──Spotify Connect──► soloist daemon ──► PipeWire ──► speakers
                                         │
@@ -32,10 +34,33 @@ browser, curl ──HTTPS :8443──────► soloist-hub ──► termi
 - Linux with systemd user units (developed on Fedora)
 - Soloist, installed and running: see [`deploy/systemd/README.md`](deploy/systemd/README.md).
   It needs Spotify Premium and is not distributed here.
+- `openssl`, only to issue client certificates
 - To build: Go (the pinned 1.27 toolchain is downloaded automatically) and
   Bun 1.4.5 ([how to install it](docs/dependencies_and_plugins.md#1-toolchains))
 
-## Quick start
+## Install a release
+
+Releases are for x86-64 and built, scanned and signed by GitHub Actions. Download
+the `.tar.gz` and its `.sigstore.json` from the
+[releases page](https://github.com/kiamamartin/Soloist-Hub/releases), then check
+them with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```bash
+VERSION=1.0.0
+FILE=soloist-hub-$VERSION-linux-amd64.tar.gz
+cosign verify-blob "$FILE" --bundle "$FILE.sigstore.json" \
+  --certificate-identity "https://github.com/kiamamartin/Soloist-Hub/.github/workflows/release.yml@refs/tags/v$VERSION" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+tar -xzf "$FILE" && cd "${FILE%.tar.gz}"
+```
+
+Then set up [Soloist](deploy/systemd/README.md#soloistservice-m0) and the
+[hub's service](deploy/systemd/README.md#soloist-hubservice). Each release also has
+SBOMs (`.spdx.json`) and SLSA provenance
+(`gh attestation verify "$FILE" --repo kiamamartin/Soloist-Hub`), and
+`make dist VERSION=…` at its tag rebuilds the same file, byte for byte.
+
+## Build from source
 
 ```bash
 git clone https://github.com/kiamamartin/Soloist-Hub.git
@@ -49,30 +74,49 @@ No Soloist at hand? Run `make fake-soloist` in one terminal and
 
 ## Usage
 
-| Command                                                   | What it does                                        |
-| --------------------------------------------------------- | --------------------------------------------------- |
-| `serve [--ws ADDR]`                                       | Record history and run the gateway until stopped    |
-| `cert init`                                               | Create or renew the gateway's TLS certificate       |
-| `token create --name NAME [--scopes read] [--days 0]`     | New API token, shown once; 0 days = never expires   |
-| `token list`, `token revoke ID`                           | Review and withdraw access                          |
-| `pair --name NAME [--scopes read]`                        | One-time login code, valid for 5 minutes            |
-| `watch [--ws ADDR]`                                       | Live view of track, progress, volume and queue      |
-| `history [--limit 20]`                                    | Recent plays, newest first                          |
-| `stats top [--days 30] [--by track\|artist] [--limit 10]` | Most played tracks or artists                       |
-| `data export [--format csv\|json]`                        | Write the whole history to stdout                   |
-| `data purge --yes`                                        | Permanently delete the history (stop `serve` first) |
+| Command                                                   | What it does                                                       |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| `serve [--ws ADDR]`                                       | Record history and run the gateway until stopped                   |
+| `cert init`                                               | Create or renew the gateway's TLS certificate                      |
+| `cert issue --name NAME [--out FILE.p12]`                 | Client certificate, for `admin` from another device                |
+| `cert list`, `cert revoke ID`                             | Review and withdraw client certificates                            |
+| `doctor [--notify]`                                       | Check the installation; `--notify` reports problems on the desktop |
+| `token create --name NAME [--scopes read] [--days 0]`     | New API token, shown once; 0 days = never expires                  |
+| `token list`, `token revoke ID`                           | Review and withdraw access                                         |
+| `pair --name NAME [--scopes read]`                        | One-time login code, valid for 5 minutes                           |
+| `watch [--ws ADDR]`                                       | Live view of track, progress, volume and queue                     |
+| `history [--limit 20]`                                    | Recent plays, newest first                                         |
+| `stats top [--days 30] [--by track\|artist] [--limit 10]` | Most played tracks or artists                                      |
+| `data export [--format csv\|json]`                        | Write the whole history to stdout                                  |
+| `data purge --yes`                                        | Permanently delete the history (stop `serve` first)                |
 
 History is only recorded while `serve` is running. `serve` runs in the foreground,
 reconnects if Soloist restarts, and picks up an unfinished track when restarted.
 To run it in the background, install the
 [systemd unit](deploy/systemd/README.md#soloist-hubservice).
 
-| File                                    | Contents                                                                                      |
-| --------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `~/.local/share/soloist-hub/hub.db`     | History, token hashes and audit log (`--db` or `$XDG_DATA_HOME` to change)                    |
-| `~/.local/share/soloist-hub/tls/`       | Private CA and server certificate                                                             |
-| `~/.local/share/soloist-hub/webapi.key` | Encrypts the Spotify login in `hub.db`; created on first connect                              |
-| `~/.config/soloist-hub/config.toml`     | Optional: `listen`, `allowed_hosts`, `max_volume`, `spotify_client_id` (`--config` to change) |
+| File                                    | Contents                                                                                                  |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `~/.local/share/soloist-hub/hub.db`     | History, token hashes and audit log (`--db` or `$XDG_DATA_HOME` to change)                                |
+| `~/.local/share/soloist-hub/tls/`       | Private CA and server certificate                                                                         |
+| `~/.local/share/soloist-hub/webapi.key` | Encrypts the Spotify login in `hub.db`; created on first connect                                          |
+| `~/.config/soloist-hub/config.toml`     | Optional: `listen`, `allowed_hosts`, `max_volume`, `spotify_client_id`, `ntfy_url` (`--config` to change) |
+
+## Checking the installation
+
+`soloist-hub doctor` checks how long your Soloist build still works, that its
+binary is one you verified, that both services run in their sandbox, that
+Soloist's port is closed to the network, and that certificates and file
+permissions are in order. It changes nothing, and exits with 1 if a check fails.
+
+```
+ok    soloist       2.0.0.27 expires on 2027-03-14, in 88 days
+ok    soloist port  9090 is open on this machine only
+…
+```
+
+A [daily timer](deploy/systemd/README.md#get-told-about-problems) can run it and
+notify you, on the desktop or through [ntfy](https://ntfy.sh).
 
 ## Dashboard
 
@@ -101,12 +145,25 @@ then create a code under **Access** and scan the QR code.
 | Stats    | Listening per day and by hour, top tracks, albums and artists, for a week, month or year                 |
 | History  | Every play, with search and a filter for skipped ones                                                    |
 | Device   | Connection, Soloist build and the days until it expires, raw state                                       |
-| Access   | Pairing codes, tokens, sessions and the audit log; needs `admin`, so only on this machine                |
+| Access   | Pairing codes, tokens, sessions, client certificates and the audit log; needs `admin`                    |
 | Settings | Your scopes, the Spotify connection for search, the volume ceiling and log out                           |
 
 Controls your scopes don't cover are unavailable. Keys: `Space` plays or pauses,
 `←` `→` seek, `Shift` + `←` `→` skip, `↑` `↓` change the volume on the Stage, `S`
 shuffles and `R` repeats. `/` or `Ctrl` + `K` opens search and commands.
+
+### Admin from another device
+
+`admin` works freely on the hub's machine. Anywhere else it also needs a client
+certificate, so a stolen code or token alone can't hand out access:
+
+```bash
+./bin/soloist-hub cert issue --name phone --out phone.p12
+```
+
+Install the file on the device with the password shown, then delete it here. Give
+the device `admin` with a pairing code, as usual. The browser asks which
+certificate to use. `curl` takes `--cert-type P12 --cert phone.p12:PASSWORD`.
 
 ## Search and text commands
 
@@ -162,13 +219,13 @@ hub https://localhost:8443/api/v1/intent -H 'Content-Type: application/json' \
 hub 'https://localhost:8443/api/v1/search?q=kid+a&type=album'   # needs the search scope
 ```
 
-| Scope     | Allows                                                                                                                                           |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `read`    | State, queue, live events, history, statistics, status                                                                                           |
-| `control` | `play`, `pause`, `skip_next`, `skip_prev`, `seek`, `set_shuffle`, `set_repeat_context`, `set_repeat_track`, `add_to_queue`                       |
-| `volume`  | `set_volume`, up to the ceiling and at most 20 higher per call                                                                                   |
-| `admin`   | `activate`, `deactivate`, tokens, sessions, pairing codes, audit log; only from this machine. Admin tokens may also raise the volume in one step |
-| `search`  | Search Spotify; with `control`, also `play …` and `queue …` as text                                                                              |
+| Scope     | Allows                                                                                                                                                                                    |
+| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read`    | State, queue, live events, history, statistics, status                                                                                                                                    |
+| `control` | `play`, `pause`, `skip_next`, `skip_prev`, `seek`, `set_shuffle`, `set_repeat_context`, `set_repeat_track`, `add_to_queue`                                                                |
+| `volume`  | `set_volume`, up to the ceiling and at most 20 higher per call                                                                                                                            |
+| `admin`   | `activate`, `deactivate`, tokens, sessions, pairing codes, certificates, audit log. From another device it also needs a client certificate. Admin tokens may raise the volume in one step |
+| `search`  | Search Spotify; with `control`, also `play …` and `queue …` as text                                                                                                                       |
 
 Scopes don't include each other, so give each client only what it needs. A
 command's reply says whether a state change confirmed it, because Soloist's own
@@ -275,6 +332,7 @@ Beyond that:
   against an allowlist and builds the Soloist frame itself.
 - **Exposure:** the gateway listens on loopback unless you configure otherwise,
   and the hub refuses a Soloist address that isn't loopback.
+- **Admin:** from another device it takes a client certificate as well as the token.
 - **Sandbox:** the systemd unit hides your home directory, the Soloist API key
   and the CA key from the hub.
 
@@ -283,20 +341,21 @@ Soloist's WebSocket directly. The threat model and accepted risks are in [`docs/
 
 ## Troubleshooting
 
-| Symptom                                              | Fix                                                                               |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `watch` stays on "reconnecting…"                     | Check that Soloist is running: `systemctl --user status soloist`                  |
-| `soloist` stopped with exit code 10                  | The build expired after 90 days; [install a new one](deploy/systemd/README.md)    |
-| `soloist` stopped with exit code 1                   | Bad arguments, or another instance is running: `journalctl --user -u soloist`     |
-| `another soloist-hub is already using this database` | `serve` is already running; stop it or use a different `--db`                     |
-| `gateway disabled: no TLS certificate` in the log    | Run `soloist-hub cert init`, then restart `serve`                                 |
-| `Unknown host` (421)                                 | Add the name or IP you use to `allowed_hosts`, run `cert init` again and restart  |
-| The browser says the connection isn't private        | Import `ca.crt` as a certificate authority ([Dashboard](#dashboard))              |
-| The dashboard answers "not found"                    | The binary was built without it: use `make build`, not `go build`                 |
-| Spotify says `Invalid redirect URI`                  | Register `https://127.0.0.1:8443/oauth/callback` exactly, with your `listen` port |
-| Search "isn't connected"                             | **Settings → Connect Spotify**; needed again after 180 days                       |
-| 403 on admin endpoints from another device           | Intended: `admin` only works on the host                                          |
-| `gofumpt missing` or `govulncheck missing`           | Run `make tools`                                                                  |
+| Symptom                                                   | Fix                                                                               |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `watch` stays on "reconnecting…"                          | Check that Soloist is running: `systemctl --user status soloist`                  |
+| `soloist` stopped with exit code 10                       | The build expired after 90 days; [install a new one](deploy/systemd/README.md)    |
+| `soloist` stopped with exit code 1                        | Bad arguments, or another instance is running: `journalctl --user -u soloist`     |
+| `another soloist-hub is already using this database`      | `serve` is already running; stop it or use a different `--db`                     |
+| `gateway disabled: no TLS certificate` in the log         | Run `soloist-hub cert init`, then restart `serve`                                 |
+| `Unknown host` (421)                                      | Add the name or IP you use to `allowed_hosts`, run `cert init` again and restart  |
+| The browser says the connection isn't private             | Import `ca.crt` as a certificate authority ([Dashboard](#dashboard))              |
+| The dashboard answers "not found"                         | The binary was built without it: use `make build`, not `go build`                 |
+| Spotify says `Invalid redirect URI`                       | Register `https://127.0.0.1:8443/oauth/callback` exactly, with your `listen` port |
+| Search "isn't connected"                                  | **Settings → Connect Spotify**; needed again after 180 days                       |
+| 403 on admin endpoints from another device                | Install a [client certificate](#admin-from-another-device) there                  |
+| A device with an expired client certificate can't connect | Remove the certificate from the device, or issue a new one                        |
+| `gofumpt missing` or `govulncheck missing`                | Run `make tools`                                                                  |
 
 ## Development
 
@@ -309,6 +368,8 @@ make dev             # dashboard with hot reload on :5173, using the hub running
 # browser tests: the real binary against a fake Soloist (needs Node 22.5 or newer)
 (cd web && node node_modules/@playwright/test/cli.js install --only-shell chromium)   # once, after make build
 make e2e
+
+make dist VERSION=1.0.0   # release tarball in dist/
 ```
 
 - The shipped binary is static (`CGO_ENABLED=0`); only the race-enabled tests

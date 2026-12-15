@@ -70,10 +70,14 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 - The CA is name-constrained to private names and address ranges (plus the hosts configured when it was created), so a stolen CA key can't impersonate public sites to the devices that trust it.
 - The service can't read the CA key (`InaccessiblePaths=`).
 
-### mTLS (M6)
+### Client certificates
 
-- `soloist-hub cert issue --name pixel` → client cert + PKCS#12 for the phone; serial tracked and revocable.
-- Policy: `admin` scope over non-loopback requires a valid client cert. Until M6 provides them, `admin` only works from the host itself; a remote client's `admin` scope is ignored. Don't put a local reverse proxy in front of the hub: every client would look local.
+- Away from the host, `admin` needs a client certificate as well as a token or session. Without one the scope is ignored and the rest keeps working. Don't put a local reverse proxy in front of the hub: every client would look local.
+- `soloist-hub cert issue --name pixel` signs one with the private CA (1 year) and writes a PKCS#12 file. The hub keeps only the fingerprint, and checks on every request that it is known, current and not revoked. A certificate alone grants nothing, and any valid one will do for any admin token.
+- Issuing is CLI-only, because the service can't read the CA key. The dashboard lists and revokes.
+- The file uses 3DES with SHA-1, the one combination every phone imports. What protects it is its random 100-bit password, so send the two separately and delete the file once installed.
+- TLS asks for a certificate but doesn't insist. One from another CA, or an expired one, fails the handshake.
+- Connecting Spotify works only on the host, because Spotify sends the browser to `127.0.0.1`.
 
 ### Rate limits (defaults)
 
@@ -122,7 +126,7 @@ tar -xzf soloist_release_x86_64.tar.gz && file soloist   # ELF 64-bit x86-64
 ./soloist --version                                       # note build timestamp
 ```
 
-`soloist-hub doctor` re-checks: binary hash vs log, version, days to expiry.
+`scripts/verify-soloist.sh --install` does all this and also logs the installed binary's hash. `soloist-hub doctor` compares against that log, and checks the days to expiry.
 
 ### Sandboxed user unit (`deploy/systemd/soloist.service`)
 
@@ -131,7 +135,7 @@ tar -xzf soloist_release_x86_64.tar.gz && file soloist   # ELF 64-bit x86-64
 ExecStart=%h/.local/bin/soloist -n "Morgan Fedora" -k ${SOLOIST_API_KEY} -w 127.0.0.1:9090
 EnvironmentFile=%h/.config/soloist/soloist.env      # 0600
 Restart=on-failure
-RestartPreventExitStatus=10                          # expired build: stop, alert instead of loop
+RestartPreventExitStatus=10                          # expired build: stop and alert (OnFailure=) instead of loop
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
@@ -161,11 +165,14 @@ SystemCallArchitectures=native
 - Redact: `Authorization`, `Cookie`, `Set-Cookie`, `X-CSRF-Token`, OAuth `code`, `state`, verifiers and tokens, anything matching `spak_`/`shub_`.
 - Audit log is append-only from the app's perspective and kept for 90 days. Commands, logins and admin changes are always written. Refusals are written once a minute and reads once an hour per client and endpoint, so a flood can't fill the disk. Response bodies and credentials are never logged.
 - Searches go to Spotify. The hub doesn't store or audit the text, only which item was played or queued.
+- `doctor --notify` can post problems to an ntfy topic you configure. They name versions, dates, services and file paths, never music or credentials. Anyone who knows the topic can read them.
 - Listening history stays local; export/delete via `soloist-hub data export|purge`.
 
 ## 9. Supply chain
 
-See `dependencies_and_plugins.md`. Summary: minimal deps, lockfiles committed, `govulncheck` + `osv-scanner` + `gosec` + `semgrep` + `gitleaks` in CI (`trivy fs` is run by hand at each milestone; last clean on 2026-12-15 with v0.77.0), Bun installs with dependency install scripts blocked (empty `trustedDependencies`) and a frozen lockfile, GitHub Actions pinned by commit SHA and audited with `zizmor`, SBOM + signed releases.
+See `dependencies_and_plugins.md`. Summary: minimal deps, lockfiles committed, `govulncheck` + `osv-scanner` + `gosec` + `semgrep` + `gitleaks` in CI (`trivy fs` is run by hand at each milestone; last clean on 2026-12-15 with v0.77.0), Bun installs with dependency install scripts blocked (empty `trustedDependencies`) and a frozen lockfile, GitHub Actions pinned by commit SHA and audited with `zizmor`.
+
+Releases (`.github/workflows/release.yml`) run CI first, then build twice in different directories and compare, write SBOMs (Syft), fail on known high vulnerabilities (Grype), and sign with cosign and SLSA provenance. The job that runs dependencies' build code has no write access and no signing identity. The release starts as a draft, and a person publishes it.
 
 ## 10. Residual risks (accepted, documented)
 

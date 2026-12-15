@@ -109,7 +109,7 @@ Also persists track metadata (name, creators, album, cover URLs, duration, expli
 
 ### 3.5 Store (`internal/store`)
 
-SQLite (pure Go, `modernc.org/sqlite`), WAL mode, `foreign_keys=ON`, migrations embedded as SQL files and tracked in `user_version`. `client_certs` arrives with M6.
+SQLite (pure Go, `modernc.org/sqlite`), WAL mode, `foreign_keys=ON`, migrations embedded as SQL files and tracked in `user_version`.
 
 ```sql
 tracks      (uri PK, entity_type, name, album_uri, album_name, creators_json, cover_json,
@@ -120,7 +120,7 @@ tokens      (id PK, name, hash UNIQUE, scopes, created_at, last_used_at, expires
 sessions    (id PK, token_id FK, hash UNIQUE, created_at, last_seen_at, expires_at, ua, ip)
 pairing_codes(hash PK, name, scopes, expires_at)
 audit_log   (id PK, at, actor, actor_kind, action, target, args_json, result, ip)
-client_certs(serial PK, name, fingerprint, not_after, revoked_at)
+client_certs(id PK, name, fingerprint UNIQUE, created_at, not_after, revoked_at)
 kv          (key PK, value)   -- open play; spotify_login (encrypted)
 ```
 
@@ -151,6 +151,8 @@ Default bind `127.0.0.1:8443` (TLS). LAN exposure is opt-in (`listen = "0.0.0.0:
 | GET    | `/api/v1/admin/sessions`                     | `admin`     | admin      | list sessions                                                                       |
 | DELETE | `/api/v1/admin/sessions/{id}`                | `admin`     | admin      | end a session                                                                       |
 | GET    | `/api/v1/admin/audit?limit=&before=`         | `admin`     | admin      | audit log, newest first                                                             |
+| GET    | `/api/v1/admin/certs`                        | `admin`     | admin      | list client certificates; issuing is CLI-only                                       |
+| DELETE | `/api/v1/admin/certs/{id}`                   | `admin`     | admin      | revoke a client certificate                                                         |
 | GET    | `/`, `/assets/{file}`                        | none        | static     | the dashboard; holds no data                                                        |
 | GET    | `/api/v1/search?q=&type=&limit=`             | `search`    | search     | Spotify search: `best` match and `items`; at most 10 per type                       |
 | POST   | `/api/v1/intent`                             | per command | by command | `{"text": "play lofi beats"}`, see §3.8                                             |
@@ -173,7 +175,7 @@ Errors are `{"error": {"code", "message"}}` with a stable `code`; 429 carries `R
 | `activate`, `deactivate`                                                                                                   | `admin`                                                           |
 | anything else                                                                                                              | rejected 400, audited                                             |
 
-**Checks (order matters):** security headers and request id → `Host` allowlist → route → `Origin`/`Sec-Fetch-Site` (not for the dashboard's files, so links to it work) → authentication (bearer or session cookie) → CSRF (cookie sessions, unsafe methods) → rate limit → scope → handler → audit. The client IP is the TCP peer; forwarding headers are ignored. `routes` in `internal/api/handlers.go` is the single list of endpoints, and the tests walk it, so a new endpoint can't skip these checks.
+**Checks (order matters):** security headers and request id → `Host` allowlist → route → `Origin`/`Sec-Fetch-Site` (not for the dashboard's files, so links to it work) → authentication (bearer or session cookie; `admin` is dropped for a remote client without a live client certificate) → CSRF (cookie sessions, unsafe methods) → rate limit → scope → handler → audit. The client IP is the TCP peer; forwarding headers are ignored. `routes` in `internal/api/handlers.go` is the single list of endpoints, and the tests walk it, so a new endpoint can't skip these checks.
 
 Why **SSE** for the dashboard instead of WebSocket: one-way fits the event stream, works over plain HTTP/2, reconnects automatically, and is authenticated by the same `HttpOnly` session cookie. Commands go over normal `POST` with CSRF tokens.
 
@@ -200,7 +202,9 @@ Answers carry `action` and, as it applies, the `item` picked or playing, the `co
 
 - `/api/v1/status` reports whether Soloist is connected and the installed build.
 - Build expiry = build timestamp from `soloist --version` + 90 days → warning at 14 days, critical at 3, `expired` when the service exits with code 10.
-- The build is read at start and every 6 hours; alerts follow in M6.
+- The hub reads the build at start and every 6 hours, for `/status`.
+- `soloist-hub doctor` (`cmd/soloist-hub/doctor.go`) checks the whole installation: build expiry, binary hash, services and their sandbox scores, open ports, certificate and file permissions. `doctor --notify` sends problems to `notify-send`, and to `ntfy_url` if set.
+- Alerts come from `soloist-hub-doctor.timer`, not the hub, whose sandbox can't reach the desktop. `soloist.service` also starts the check when it fails, for example with exit code 10.
 
 ### 3.10 Dashboard (`web/`)
 
@@ -233,12 +237,13 @@ POST /intent ─► parse(play, "lofi beats") ─► scopes search + control ─
 - Two **systemd user units** (`deploy/systemd/`): `soloist.service` (runs Soloist with `--ws 127.0.0.1:9090`) and `soloist-hub.service` (`After=`/`Wants=` soloist).
 - Configuration (all optional; unknown keys are errors):
 
-  | Key                 | Default          | Meaning                                                           |
-  | ------------------- | ---------------- | ----------------------------------------------------------------- |
-  | `listen`            | `127.0.0.1:8443` | gateway address, as IP:PORT                                       |
-  | `allowed_hosts`     | `[]`             | extra host names or IPs clients use; also go into the certificate |
-  | `max_volume`        | `80`             | ceiling for `set_volume`, whatever the scope                      |
-  | `spotify_client_id` | none             | enables search; identifies the Spotify app and is not a secret    |
+  | Key                 | Default          | Meaning                                                               |
+  | ------------------- | ---------------- | --------------------------------------------------------------------- |
+  | `listen`            | `127.0.0.1:8443` | gateway address, as IP:PORT                                           |
+  | `allowed_hosts`     | `[]`             | extra host names or IPs clients use; also go into the certificate     |
+  | `max_volume`        | `80`             | ceiling for `set_volume`, whatever the scope                          |
+  | `spotify_client_id` | none             | enables search; identifies the Spotify app and is not a secret        |
+  | `ntfy_url`          | none             | `https://` ntfy topic for `doctor --notify`; treat it like a password |
 
 - Without a certificate (`soloist-hub cert init`), `serve` runs the logger only. There is no plaintext mode.
 - Paths: config `~/.config/soloist-hub/config.toml`, data `~/.local/share/soloist-hub/` (hub.db, tls/), secrets via `systemd-creds` where available.

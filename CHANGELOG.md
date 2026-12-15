@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased — M6 Hardening and release
+
+- `admin` now works from other devices that have a client certificate:
+  `cert issue`, `cert list`, `cert revoke`, and a list under **Access**.
+- `soloist-hub doctor` checks the installation. A daily timer can notify you,
+  for example before the Soloist build expires.
+- Releases are reproducible, scanned, signed with cosign, and come with SBOMs,
+  SLSA provenance and the licences of everything inside.
+- `verify-soloist.sh --install` also logs the installed binary's hash.
+- `cert issue` needs `openssl`. No new Go or web dependencies.
+
 ## Unreleased — M5 Search and text commands
 
 - Type `play album kid a`, `queue …`, `volume 30` or `next` in the dashboard

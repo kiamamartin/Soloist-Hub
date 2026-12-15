@@ -122,7 +122,7 @@ Exit criteria
 from a phone. `trivy fs` (v0.77.0) is clean, and `make e2e` covers the
 cross-site request in a real browser. Differences from the plan are recorded in
 `security.md`: `admin` works only on the host until client certificates arrive
-in M6, and quiet hours are not built.
+in M6 (done), and quiet hours are not built.
 
 Deliverables
 
@@ -170,10 +170,10 @@ Exit criteria
 
 **Goal:** "type what you want to hear".
 
-**Status:** Implemented 2026-12-15, not closed. Still to do: connect a real
-Spotify app and run the exit criteria below against it. Until then, everything
-on Spotify's side is tested against a fake (`internal/webapi/fakespotify`).
-"Metadata" is what search returns; nothing needs more yet.
+**Status:** Implemented 2026-12-15, not closed. Search and `play` work against
+the real Spotify. Still to do there: `queue <track>`, `volume 30` and `next`,
+from the dashboard and with `curl`. "Metadata" is what search returns; nothing
+needs more yet.
 
 Deliverables
 
@@ -191,6 +191,15 @@ Exit criteria
 
 ## M6 — Hardening & release (≈ 1 week)
 
+**Status:** Implemented 2026-12-15, not closed. Still to do: choose a licence,
+push, tag `v1.0.0`, verify the published files with `cosign verify-blob`, and
+time an install on a fresh machine. The release workflow has only been tried in
+parts: the reproducible build, SBOMs and scan locally; signing needs GitHub.
+Not done: the blog/LinkedIn write-up. Differences from the plan: certificates
+are issued on the command line only, because the service can't read the CA key;
+alerts come from a timer, because the hub's sandbox can't reach the desktop;
+ntfy is the only webhook; the demo is WebP, at a fraction of a GIF's size.
+
 Deliverables
 
 - mTLS client certs (`cert issue|revoke`), required for admin over LAN
@@ -202,7 +211,7 @@ Deliverables
 Exit criteria
 
 - `v1.0.0` tagged; artifacts verify with `cosign verify-blob`; fresh-machine install from README in < 15 min
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
+- [x] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 

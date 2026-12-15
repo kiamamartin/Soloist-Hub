@@ -106,7 +106,7 @@ Bun **does not run dependency lifecycle scripts** (`postinstall` etc.) unless th
 | **ClamAV** (`clamscan`)                                                  | malware in downloaded artefacts (Soloist archives, release tarballs)                                                                      | Soloist update routine, release job |
 | **zizmor**                                                               | insecure GitHub Actions workflows (injection, over-broad permissions, unpinned actions)                                                   | CI                                  |
 | **OpenSSF Scorecard**                                                    | repo security posture                                                                                                                     | weekly                              |
-| **Syft** → **Grype**                                                     | SBOM (SPDX/CycloneDX) + vuln scan of the shipped binary                                                                                   | release                             |
+| **Syft** → **Grype**                                                     | SPDX SBOMs of the binary and of the web packages, and a vulnerability scan of both (`make sbom`)                                          | release                             |
 | **cosign** (keyless) + SLSA provenance                                   | signed release artefacts users can verify                                                                                                 | release                             |
 
 Fedora install:
@@ -122,7 +122,8 @@ go install mvdan.cc/gofumpt@latest
 pipx install zizmor
 # semgrep is not installed: `make sec` runs the version pinned in tools/versions.env through uv or pipx
 bun add -g @socketsecurity/cli
-# golangci-lint, trivy, syft, grype, cosign: install from their official GitHub releases
+# syft, grype and cosign: scripts/install-release-tools.sh (linux/amd64, pinned by SHA-256)
+# trivy: install from its official GitHub release
 # and verify checksums/signatures (cosign verify-blob) before putting them on PATH.
 ```
 

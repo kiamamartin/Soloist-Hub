@@ -42,6 +42,7 @@ key. It logs history right away; the gateway starts once it has a certificate.
 
 ```bash
 # From the repository root. Stop any `serve` running in a terminal first.
+# In an unpacked release, skip `make build` and install ./soloist-hub instead.
 make build
 install -D -m 755 bin/soloist-hub ~/.local/bin/soloist-hub
 install -d -m 700 ~/.local/share/soloist-hub
@@ -55,6 +56,30 @@ systemctl --user status soloist-hub
 
 To update, repeat `make build` and the `install` lines, then run
 `systemctl --user daemon-reload && systemctl --user restart soloist-hub`.
+
+### Get told about problems
+
+A daily check warns you before Soloist's 90-day build expires, and when
+something else is wrong. `soloist.service` also runs it when Soloist fails.
+
+```bash
+install -D -m 644 -t ~/.config/systemd/user deploy/systemd/soloist-hub-doctor.{service,timer}
+systemctl --user daemon-reload
+systemctl --user enable --now soloist-hub-doctor.timer
+~/.local/bin/soloist-hub doctor              # the same checks, printed
+```
+
+Problems show up as a desktop notification. To get them on your phone too, add
+a hard-to-guess [ntfy](https://ntfy.sh) topic to
+`~/.config/soloist-hub/config.toml`, and make that file private, because anyone
+who knows the topic can read it:
+
+```toml
+ntfy_url = "https://ntfy.sh/some-long-random-name"
+```
+
+If you installed `soloist.service` before this check existed, add
+`OnFailure=soloist-hub-doctor.service` to its `[Unit]` section.
 
 ### Turn on the gateway
 
