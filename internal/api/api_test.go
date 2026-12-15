@@ -664,7 +664,7 @@ func TestOverTLS(t *testing.T) {
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	done := make(chan error, 1)
-	go func() { done <- e.srv.serve(ctx, ln, cert) }()
+	go func() { done <- e.srv.serve(ctx, ln, cert, nil) }()
 	url := "https://" + ln.Addr().String()
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots}, ForceAttemptHTTP2: true}}
 

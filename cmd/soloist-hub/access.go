@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -136,11 +137,94 @@ func runPair(w io.Writer, clk clock.Clock, args []string) error {
 	})
 }
 
-// runCert implements: cert init
+// runCert implements: cert init | issue | list | revoke
 func runCert(w io.Writer, clk clock.Clock, args []string) error {
-	if len(args) == 0 || args[0] != "init" {
-		return errors.New("usage: soloist-hub cert init [--config PATH] [--db PATH]")
+	if len(args) > 0 {
+		switch args[0] {
+		case "init":
+			return runCertInit(w, clk, args)
+		case "issue":
+			return runCertIssue(w, clk, args)
+		case "list":
+			return runCertList(w, clk, args)
+		case "revoke":
+			return runCertRevoke(w, clk, args)
+		}
 	}
+	return errors.New("usage: soloist-hub cert init | cert issue --name NAME [--out FILE.p12] | cert list | cert revoke ID")
+}
+
+// runCertIssue makes a client certificate, which admin needs when used from
+// another device.
+func runCertIssue(w io.Writer, clk clock.Clock, args []string) error {
+	fs := flag.NewFlagSet("cert issue", flag.ContinueOnError)
+	name := fs.String("name", "", "the device it is for, such as phone")
+	out := fs.String("out", "soloist-hub-client.p12", "file to create")
+	db := dbFlag(fs)
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	return withStore(*db, func(ctx context.Context, st *store.Store) error {
+		cert, password, err := auth.IssueClient(ctx, tlsDir(*db), *name, *out, clk.Now())
+		if err != nil {
+			return err
+		}
+		id, err := st.AddClientCert(ctx, cert)
+		if err != nil {
+			return errors.Join(err, os.Remove(*out))
+		}
+		auditCLI(ctx, st, clk, "admin.cert.issue", strconv.FormatInt(id, 10), "")
+		_, err = fmt.Fprintf(w, "Client certificate %d (%s), valid until %s.\nFile:     %s\nPassword: %s\n\nThe password is not shown again. Install the file on the device, then delete it here.\n",
+			id, cert.Name, cert.NotAfter.Local().Format("2006-01-02"), *out, password)
+		return err
+	})
+}
+
+func runCertList(w io.Writer, clk clock.Clock, args []string) error {
+	fs := flag.NewFlagSet("cert list", flag.ContinueOnError)
+	db := dbFlag(fs)
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	return withStore(*db, func(ctx context.Context, st *store.Store) error {
+		certs, err := st.ClientCerts(ctx)
+		if err != nil {
+			return err
+		}
+		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+		_, _ = fmt.Fprintln(tw, "ID\tNAME\tSTATUS")
+		for _, c := range certs {
+			// Certificates expire and get revoked just like tokens.
+			_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\n", c.ID, c.Name, tokenStatus(store.Token{ExpiresAt: c.NotAfter, RevokedAt: c.RevokedAt}, clk.Now()))
+		}
+		return tw.Flush()
+	})
+}
+
+func runCertRevoke(w io.Writer, clk clock.Clock, args []string) error {
+	fs := flag.NewFlagSet("cert revoke", flag.ContinueOnError)
+	db := dbFlag(fs)
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	id, err := strconv.ParseInt(fs.Arg(0), 10, 64)
+	if err != nil || fs.NArg() != 1 {
+		return errors.New("usage: soloist-hub cert revoke [--db PATH] ID")
+	}
+	return withStore(*db, func(ctx context.Context, st *store.Store) error {
+		if err := st.RevokeClientCert(ctx, id, clk.Now()); errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("no active certificate with ID %d", id)
+		} else if err != nil {
+			return err
+		}
+		auditCLI(ctx, st, clk, "admin.cert.revoke", fs.Arg(0), "")
+		_, err := fmt.Fprintf(w, "Certificate %d revoked.\n", id)
+		return err
+	})
+}
+
+// runCertInit creates or renews the gateway's own certificate.
+func runCertInit(w io.Writer, clk clock.Clock, args []string) error {
 	fs := flag.NewFlagSet("cert init", flag.ContinueOnError)
 	db, cfgPath := dbFlag(fs), configFlag(fs)
 	if err := fs.Parse(args[1:]); err != nil {

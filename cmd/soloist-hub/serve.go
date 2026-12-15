@@ -92,6 +92,10 @@ func runServe(args []string) error {
 	if err != nil {
 		return fmt.Errorf("serve: load TLS certificate: %w", err)
 	}
+	clientCAs, err := auth.ClientCAs(tlsDir(*dbPath))
+	if err != nil {
+		return fmt.Errorf("serve: %w", err)
+	}
 	if time.Until(cert.Leaf.NotAfter) < auth.CertWarning {
 		log.Warn("TLS certificate expires soon; run `soloist-hub cert init` and restart", "expires", cert.Leaf.NotAfter)
 	}
@@ -112,7 +116,7 @@ func runServe(args []string) error {
 	})
 	wg.Go(func() { housekeeping(ctx, st, gateway, *soloistBin, log) })
 	log.Info("gateway listening", "addr", cfg.Listen)
-	return gateway.Run(ctx, cfg.Listen, cert)
+	return gateway.Run(ctx, cfg.Listen, cert, clientCAs)
 }
 
 func housekeeping(ctx context.Context, st *store.Store, gateway *api.Server, soloistBin string, log *slog.Logger) {

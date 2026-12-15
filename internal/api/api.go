@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -125,18 +126,22 @@ func New(cfg Config) *Server {
 func (s *Server) SetBuild(b health.Build) { s.build.Store(&b) }
 
 // Run serves HTTPS on addr until ctx is cancelled. There is no plaintext mode.
-func (s *Server) Run(ctx context.Context, addr string, cert tls.Certificate) error {
+// Client certificates are optional, but must come from clientCAs.
+func (s *Server) Run(ctx context.Context, addr string, cert tls.Certificate, clientCAs *x509.CertPool) error {
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("api: listen: %w", err)
 	}
-	return s.serve(ctx, ln, cert)
+	return s.serve(ctx, ln, cert, clientCAs)
 }
 
-func (s *Server) serve(ctx context.Context, ln net.Listener, cert tls.Certificate) error {
+func (s *Server) serve(ctx context.Context, ln net.Listener, cert tls.Certificate, clientCAs *x509.CertPool) error {
 	srv := &http.Server{
-		Handler:           s.Handler(),
-		TLSConfig:         &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}},
+		Handler: s.Handler(),
+		TLSConfig: &tls.Config{
+			MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert},
+			ClientAuth: tls.VerifyClientCertIfGiven, ClientCAs: clientCAs,
+		},
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      writeTimeout,
@@ -349,10 +354,15 @@ func (s *Server) authenticate(c *call) error {
 	if err != nil {
 		return err
 	}
-	// Admin over the network needs a client certificate, which arrives in
-	// M6. Until then it only works on this machine.
-	if !c.local {
-		id.Scopes = slices.DeleteFunc(id.Scopes, func(sc string) bool { return sc == auth.ScopeAdmin })
+	// Away from this machine, admin also needs a client certificate.
+	if !c.local && id.Has(auth.ScopeAdmin) {
+		ok, err := s.auth.ClientCertOK(c.r.Context(), c.r.TLS)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			id.Scopes = slices.DeleteFunc(id.Scopes, func(sc string) bool { return sc == auth.ScopeAdmin })
+		}
 	}
 	c.id = id
 	return nil

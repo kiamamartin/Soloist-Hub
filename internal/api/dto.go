@@ -184,6 +184,14 @@ type tokenDTO struct {
 	Secret     string     `json:"secret,omitempty"` // only when just created
 }
 
+type certDTO struct {
+	ID        int64      `json:"id"`
+	Name      string     `json:"name"`
+	CreatedAt time.Time  `json:"created_at"`
+	ExpiresAt time.Time  `json:"expires_at"`
+	RevokedAt *time.Time `json:"revoked_at"`
+}
+
 type sessionInfoDTO struct {
 	ID         int64     `json:"id"`
 	TokenID    int64     `json:"token_id"`

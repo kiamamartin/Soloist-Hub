@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -21,6 +22,27 @@ func TestAccessCommands(t *testing.T) {
 	}
 	clk := clock.Real{}
 	step("Created a private CA", runCert(&out, clk, []string{"init", "--db", db, "--config", cfg}))
+	p12 := filepath.Join(dir, "phone.p12")
+	step("Client certificate 1 (phone)", runCert(&out, clk, []string{"issue", "--name", "phone", "--out", p12, "--db", db}))
+	if fi, err := os.Stat(p12); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("%v %v", fi, err)
+	}
+	step("active until", runCert(&out, clk, []string{"list", "--db", db}))
+	step("revoked", runCert(&out, clk, []string{"revoke", "--db", db, "1"}))
+	step("revoked", runCert(&out, clk, []string{"list", "--db", db}))
+	for _, args := range [][]string{
+		{},
+		{"nope"},
+		{"issue", "--db", db, "--out", p12 + "2"},          // no name
+		{"issue", "--name", "x", "--db", db, "--out", p12}, // would overwrite
+		{"revoke", "--db", db, "1"},
+		{"revoke", "--db", db}, // already revoked, no ID
+	} {
+		if err := runCert(&out, clk, args); err == nil {
+			t.Errorf("cert %v succeeded", args)
+		}
+	}
+	out.Reset()
 	step("shub_", runToken(&out, clk, []string{"create", "--name", "phone", "--scopes", "read,control", "--db", db}))
 	step("active", runToken(&out, clk, []string{"list", "--db", db}))
 	step("revoked", runToken(&out, clk, []string{"revoke", "--db", db, "1"}))

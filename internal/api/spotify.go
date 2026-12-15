@@ -43,6 +43,10 @@ func (s *Server) spotifyError(err error) error {
 // postSpotifyLogin starts connecting a Spotify account. The browser goes to
 // the returned URL, and comes back to getSpotifyCallback.
 func (s *Server) postSpotifyLogin(c *call) (any, error) {
+	// Spotify sends the browser to 127.0.0.1, which must be this machine.
+	if !c.local {
+		return nil, fail(http.StatusConflict, "local_only", "Connect Spotify from a browser on the hub's machine.")
+	}
 	url, err := s.cfg.Spotify.StartLogin()
 	if err != nil {
 		return nil, s.spotifyError(err)

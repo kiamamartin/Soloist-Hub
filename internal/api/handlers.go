@@ -46,6 +46,10 @@ func init() { // init, because the handlers refer to Server methods
 		{pattern: "DELETE /api/v1/admin/sessions/{id}", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.sessions.delete", handle: (*Server).deleteAdminSession},
 		{pattern: "GET /api/v1/admin/audit", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.audit.read", handle: (*Server).getAudit},
 
+		// Issuing needs the CA key, which only the command line can read.
+		{pattern: "GET /api/v1/admin/certs", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.cert.list", handle: (*Server).getCerts},
+		{pattern: "DELETE /api/v1/admin/certs/{id}", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.cert.revoke", handle: (*Server).deleteCert},
+
 		{pattern: "POST /api/v1/admin/spotify/login", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.spotify.login", handle: (*Server).postSpotifyLogin},
 		{pattern: "DELETE /api/v1/admin/spotify", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.spotify.disconnect", handle: (*Server).deleteSpotify},
 		{pattern: "GET /oauth/callback", class: classLogin, public: true, linked: true, action: "spotify.connect", handle: (*Server).getSpotifyCallback},
@@ -362,6 +366,28 @@ func (s *Server) deleteToken(c *call) (any, error) {
 		return nil, err
 	}
 	return nil, missing(s.cfg.Store.RevokeToken(c.r.Context(), id, s.cfg.Clock.Now()))
+}
+
+func (s *Server) getCerts(c *call) (any, error) {
+	certs, err := s.cfg.Store.ClientCerts(c.r.Context())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]certDTO, 0, len(certs))
+	for _, cert := range certs {
+		out = append(out, certDTO{
+			ID: cert.ID, Name: cert.Name, CreatedAt: cert.CreatedAt, ExpiresAt: cert.NotAfter, RevokedAt: opt(cert.RevokedAt),
+		})
+	}
+	return map[string]any{"certs": out}, nil
+}
+
+func (s *Server) deleteCert(c *call) (any, error) {
+	id, err := c.pathID()
+	if err != nil {
+		return nil, err
+	}
+	return nil, missing(s.cfg.Store.RevokeClientCert(c.r.Context(), id, s.cfg.Clock.Now()))
 }
 
 func (s *Server) postPairingCode(c *call) (any, error) {
