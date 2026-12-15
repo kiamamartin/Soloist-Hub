@@ -56,6 +56,8 @@ No Soloist at hand? Run `make fake-soloist` in one terminal and
 
 History is only recorded while `serve` is running. It runs in the foreground,
 reconnects if Soloist restarts, and picks up an unfinished track when restarted.
+To run it in the background, install the
+[systemd unit](deploy/systemd/README.md#soloist-hubservice).
 
 A track counts as **played** after 30 seconds or half its length, whichever
 comes first. Changing track before that is a **skip**. The exact rules are in

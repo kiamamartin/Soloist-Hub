@@ -5,6 +5,8 @@
 - `soloist-hub serve` records listening history to
   `~/.local/share/soloist-hub/hub.db` (SQLite, files `0600`). It opens no
   network port; the gateway arrives in M3.
+- `deploy/systemd/soloist-hub.service` runs it in the background, sandboxed
+  (`systemd-analyze security` score 1.6).
 - `history`, `stats top`, `data export` (CSV or JSON) and `data purge`.
 - Plays survive hub restarts, Soloist drops and system sleep without
   duplicates or inflated listening time (rules: `docs/architecture.md` §3.4).

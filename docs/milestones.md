@@ -94,7 +94,8 @@ Exit criteria
 
 **Status:** Implemented 2026-12-15, not closed: the week of real listening
 below is still to do. `soloist-hub serve` arrives here in a logger-only form,
-because recording needs a long-running process; the gateway joins it in M3.
+because recording needs a long-running process, with a sandboxed
+`soloist-hub.service`; the gateway joins it in M3.
 
 Deliverables
 
@@ -120,7 +121,7 @@ Deliverables
 - Tokens + scopes + `token create|list|revoke`; pairing codes; session cookies + CSRF
 - Command allowlist, scope mapping, volume ceiling, rate limits, audit log
 - Endpoints: `health`, `status`, `state`, `queue`, `events` (SSE), `commands`, `history`, `stats/*`, `admin/*`
-- `soloist-hub.service` user unit
+- Extend `soloist-hub.service` (added in M2) for the gateway: listening socket, TLS and config paths
 - Security test suite: 401/403/429 per endpoint, CSRF rejection, Origin rejection, DNS-rebinding (bad Host), cookie flags, rate-limit behaviour, audit entries written
 - `security.md` reviewed against the implementation
 

@@ -130,6 +130,8 @@ SystemCallArchitectures=native
 
 (User units support fewer sandbox options than system units; verify with `systemd-analyze --user security soloist`.)
 
+`soloist-hub.service` is stricter: `ProtectHome=tmpfs` with only the binary and the hub's data dir bound in (so no access to the Soloist API key), IPv4 sockets only, no capabilities and a syscall filter. Score on 2026-12-15: 1.6, against 8.0 for `soloist.service`. The gateway (M3) must extend it deliberately, not drop it.
+
 **Stronger option for shared machines:** run Soloist as a dedicated system user (`soloist`) via a system unit, so other local users' browsers/processes can still reach loopback but not its data dir; combine with `IPAddressDeny=any` + `IPAddressAllow=` only if you can enumerate Spotify endpoints (usually impractical) — otherwise accept R1.
 
 ## 7. Secrets handling
