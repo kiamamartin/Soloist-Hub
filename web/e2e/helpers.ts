@@ -67,6 +67,16 @@ export function pairingCode(scopes: string): string {
   return /[A-Z0-9]{4}-[A-Z0-9]{4}/.exec(out)![0];
 }
 
+/** Issues a client certificate on the command line, the only place to do so. */
+export function issueCert(name: string) {
+  const db = process.env.E2E_DB!;
+  execFileSync(
+    join(import.meta.dirname, "../../bin/soloist-hub"),
+    ["cert", "issue", "--name", name, "--out", `${db}.${name}.p12`, "--db", db],
+    { stdio: "ignore" },
+  );
+}
+
 /** Runs axe, the engine behind Lighthouse's accessibility score. */
 export async function expectAccessible(page: Page) {
   await page.evaluate(axe.source);

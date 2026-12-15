@@ -5,6 +5,7 @@
     api,
     explain,
     type AuditEntry,
+    type ClientCert,
     type PairingCode,
     type SessionInfo,
     type Token,
@@ -18,11 +19,12 @@
     control: "Play, pause, skip, seek, queue",
     volume: "Change the volume, up to the ceiling",
     search: "Search Spotify from the hub",
-    admin: "Manage access; only works on the hub's machine",
+    admin: "Manage access; other devices also need a client certificate",
   };
 
   let tokens = $state.raw<Token[]>([]);
   let sessions = $state.raw<SessionInfo[]>([]);
+  let certs = $state.raw<ClientCert[]>([]);
   let audit = $state.raw<AuditEntry[]>([]);
   let filter = $state("");
 
@@ -57,13 +59,15 @@
 
   async function load() {
     try {
-      const [t, s, a] = await Promise.all([
+      const [t, s, c, a] = await Promise.all([
         api.get<{ tokens: Token[] }>("/admin/tokens"),
         api.get<{ sessions: SessionInfo[] }>("/admin/sessions"),
+        api.get<{ certs: ClientCert[] }>("/admin/certs"),
         api.get<{ entries: AuditEntry[] }>("/admin/audit?limit=200"),
       ]);
       tokens = t.tokens.filter((x) => !x.revoked_at);
       sessions = s.sessions;
+      certs = c.certs.filter((x) => !x.revoked_at);
       audit = a.entries;
     } catch (err) {
       toasts.show(explain(err), true);
@@ -123,6 +127,12 @@
       sessions = sessions.filter((x) => x.id !== s.id);
   }
 
+  async function revokeCert(c: ClientCert) {
+    if (!confirm(`Revoke the certificate "${c.name}"?`)) return;
+    if (await remove(`/admin/certs/${c.id}`))
+      certs = certs.filter((x) => x.id !== c.id);
+  }
+
   async function remove(path: string): Promise<boolean> {
     try {
       await api.delete(path);
@@ -146,8 +156,8 @@
   </div>
   {#if !admin}
     <p class="muted">
-      Managing access needs a key with the <code>admin</code> scope, used on the machine
-      the hub runs on.
+      Managing access needs a key with the <code>admin</code> scope, and on any other
+      machine than the hub's also a client certificate.
     </p>
   {:else}
     <form class="card" onsubmit={create}>
@@ -282,6 +292,46 @@
           </tbody>
         </table>
       </div>
+    </section>
+
+    <section class="card">
+      <h2>Client certificates</h2>
+      <p class="muted">
+        Another device needs one, besides its key, to use <code>admin</code>.
+        Make it on the hub's machine:
+        <code>soloist-hub cert issue --name phone</code>
+      </p>
+      {#if certs.length}
+        <div class="table-wrap">
+          <table class="data">
+            <thead>
+              <tr>
+                <th>Name</th><th>Made</th><th>Expires</th><th>
+                  <span class="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each certs as c (c.id)}
+                <tr>
+                  <td><strong>{c.name}</strong></td>
+                  <td>{dateTime(c.created_at)}</td>
+                  <td>{dateTime(c.expires_at)}</td>
+                  <td>
+                    <button
+                      class="btn small danger"
+                      aria-label="Revoke certificate {c.name}"
+                      onclick={() => revokeCert(c)}
+                    >
+                      Revoke
+                    </button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
     </section>
 
     <section class="card">

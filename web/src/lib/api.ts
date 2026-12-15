@@ -143,6 +143,13 @@ export interface Token {
   revoked_at: string | null;
   secret?: string;
 }
+export interface ClientCert {
+  id: number;
+  name: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+}
 export interface SessionInfo {
   id: number;
   token_id: number;

@@ -1,8 +1,10 @@
+import type { APIResponse } from "@playwright/test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
   expect,
   expectAccessible,
+  issueCert,
   pairingCode,
   signedInAs,
   test,
@@ -248,10 +250,19 @@ test.describe("admin", () => {
     await expect(rows.first()).toBeVisible();
   });
 
-  test("a new token is shown once, then can be revoked", async ({ page }) => {
+  test("tokens and certificates can be reviewed and revoked", async ({
+    page,
+  }) => {
+    issueCert("e2e tablet");
     await page.goto("/#/access");
     await expect(page.getByText("e2e admin").first()).toBeVisible();
     await expectAccessible(page);
+    page.once("dialog", (d) => void d.accept());
+    await page
+      .getByRole("button", { name: "Revoke certificate e2e tablet" })
+      .click();
+    await expect(page.getByText("e2e tablet")).toHaveCount(0);
+
     await page.getByText("Script", { exact: true }).click();
     await page.getByLabel("Name").fill("Throwaway");
     await page.getByRole("button", { name: "Create token" }).click();
@@ -276,6 +287,9 @@ test.describe("admin", () => {
   test("a pairing code comes with a QR code for the hub's address", async ({
     page,
   }) => {
+    // Opening Access takes 4 requests of the admin allowance, which the test
+    // before this one has mostly spent. It refills at one every 2 s.
+    await page.waitForTimeout(10_000);
     await page.goto("/#/access");
     await page.getByLabel("Name").fill("Phone");
     await page.getByRole("button", { name: "Create code" }).click();
@@ -328,7 +342,12 @@ test.describe("admin", () => {
     await expect(
       page.getByRole("heading", { name: "Copper Wire" }),
     ).toBeVisible(); // still the same track
-    const log = await page.request.get("/api/v1/admin/audit?limit=100");
+    // The tests before this one may have used up the admin rate limit.
+    let log!: APIResponse;
+    await expect(async () => {
+      log = await page.request.get("/api/v1/admin/audit?limit=100");
+      expect(log.ok()).toBe(true);
+    }).toPass({ intervals: [2000] });
     const { entries } = await log.json();
     expect(entries.map((e: { result: string }) => e.result)).toContain(
       "bad_origin",
