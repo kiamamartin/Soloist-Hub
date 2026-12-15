@@ -49,28 +49,29 @@ go mod tidy && go mod verify
 
 ## 3. Frontend dependencies (`web/`)
 
-| Package                                                                                     | Type | Purpose                        |
-| ------------------------------------------------------------------------------------------- | ---- | ------------------------------ |
-| `svelte` (5.x)                                                                              | dep  | UI                             |
-| `vite`, `@sveltejs/vite-plugin-svelte`                                                      | dev  | build                          |
-| `typescript`, `svelte-check`                                                                | dev  | types                          |
-| `@lucide/svelte`                                                                            | dep  | icons                          |
-| `@fontsource/figtree`, `@fontsource/jetbrains-mono`                                         | dep  | self-hosted fonts (no CDN)     |
-| `uplot`                                                                                     | dep  | charts (≈ 50 kB, canvas)       |
-| `bits-ui`                                                                                   | dep  | headless accessible primitives |
-| `qrcode`                                                                                    | dep  | token QR on Access page        |
-| `vitest`, `@testing-library/svelte`, `jsdom`                                                | dev  | unit tests                     |
-| `@playwright/test`                                                                          | dev  | e2e                            |
-| `eslint`, `eslint-plugin-svelte`, `typescript-eslint`, `prettier`, `prettier-plugin-svelte` | dev  | lint/format                    |
+| Package                                                                                     | Type | Purpose                                                                       |
+| ------------------------------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------- |
+| `svelte` (5.x)                                                                              | dep  | UI                                                                            |
+| `vite`, `@sveltejs/vite-plugin-svelte`                                                      | dev  | build                                                                         |
+| `typescript`, `svelte-check`                                                                | dev  | types                                                                         |
+| `@lucide/svelte`                                                                            | dep  | icons                                                                         |
+| `@fontsource/figtree`, `@fontsource/jetbrains-mono`                                         | dep  | self-hosted fonts (no CDN)                                                    |
+| `qrcode`                                                                                    | dep  | pairing-link QR on the Access page                                            |
+| `vitest`, `@testing-library/svelte`, `jsdom`                                                | dev  | unit tests                                                                    |
+| `@playwright/test`                                                                          | dev  | e2e                                                                           |
+| `axe-core`                                                                                  | dev  | accessibility checks in the e2e tests (MPL-2.0, no dependencies, not shipped) |
+| `eslint`, `eslint-plugin-svelte`, `typescript-eslint`, `prettier`, `prettier-plugin-svelte` | dev  | lint/format                                                                   |
+
+`uplot` and `bits-ui` were planned and dropped in M4: the two charts are plain HTML and the only dialog is a native `<dialog>`.
 
 Install (latest at time of adding, then locked):
 
 ```bash
 cd web
 bun add --exact svelte@latest @lucide/svelte@latest @fontsource/figtree@latest \
-         @fontsource/jetbrains-mono@latest uplot@latest bits-ui@latest qrcode@latest
+         @fontsource/jetbrains-mono@latest qrcode@latest
 bun add --dev --exact vite@latest @sveltejs/vite-plugin-svelte@latest typescript@latest svelte-check@latest \
-            vitest@latest @testing-library/svelte@latest jsdom@latest @playwright/test@latest \
+            vitest@latest @testing-library/svelte@latest jsdom@latest @playwright/test@latest axe-core@latest \
             eslint@latest eslint-plugin-svelte@latest typescript-eslint@latest \
             prettier@latest prettier-plugin-svelte@latest
 ```

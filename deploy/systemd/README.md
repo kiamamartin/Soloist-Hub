@@ -64,6 +64,15 @@ systemctl --user restart soloist-hub
 curl --cacert ~/.local/share/soloist-hub/tls/ca.crt https://localhost:8443/api/v1/health
 ```
 
+### Open the dashboard
+
+Import `~/.local/share/soloist-hub/tls/ca.crt` into your browser as a certificate
+authority, open <https://localhost:8443> and log in with a code:
+
+```bash
+~/.local/bin/soloist-hub pair --name browser --scopes read,control,volume,admin
+```
+
 ### Reach it from a phone
 
 The gateway is loopback-only until you change that. Read
@@ -87,7 +96,10 @@ The gateway is loopback-only until you change that. Read
 
 4. Copy `~/.local/share/soloist-hub/tls/ca.crt` to the phone and install it as a
    CA certificate. Never copy a `.key` file.
-5. Create a token: `soloist-hub token create --name phone --scopes read,control`
+5. On this machine, open the dashboard (below), create a code under **Access**
+   and scan its QR code with the phone. Without a dashboard login, run
+   `soloist-hub pair --name phone --scopes read,control` and type the code at
+   `https://<that address>:8443`.
 
 User units start when you log in and stop when you log out. To keep both
 running without a login session: `loginctl enable-linger`.

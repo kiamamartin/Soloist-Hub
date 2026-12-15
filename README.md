@@ -7,21 +7,20 @@ daemon. Soloist's own WebSocket has no login, encryption or access control, so i
 must stay on loopback. soloist-hub is a single static Go binary that connects to
 it and:
 
-- serves an HTTPS API to see and control playback, with scoped tokens, rate
-  limits, a volume ceiling and an audit log
+- serves a web dashboard, for desktop and phone, with live playback, controls,
+  queue, history, statistics and access management
+- serves the HTTPS API behind it, with scoped tokens, rate limits, a volume
+  ceiling and an audit log
 - records your listening history to a local SQLite database, and lists, ranks,
   exports and deletes it
 - shows what is playing, live in the terminal
-
-There is no web dashboard yet. Planned work is in
-[`docs/milestones.md`](docs/milestones.md).
 
 ```
 Spotify apps ──Spotify Connect──► soloist daemon ──► PipeWire ──► speakers
                                         │
                                         │ ws://127.0.0.1:9090 (loopback only)
                                         ▼
-curl, scripts ──HTTPS :8443──────► soloist-hub ──► terminal
+browser, curl ──HTTPS :8443──────► soloist-hub ──► terminal
                                         │
                                         ▼
                                  hub.db (SQLite)
@@ -72,6 +71,40 @@ To run it in the background, install the
 | `~/.local/share/soloist-hub/hub.db` | History, token hashes and audit log (`--db` or `$XDG_DATA_HOME` to change) |
 | `~/.local/share/soloist-hub/tls/`   | Private CA and server certificate                                          |
 | `~/.config/soloist-hub/config.toml` | Optional: `listen`, `allowed_hosts`, `max_volume` (`--config` to change)   |
+
+## Dashboard
+
+The dashboard is part of the binary. `serve` offers it once there is a
+certificate:
+
+```bash
+./bin/soloist-hub cert init
+./bin/soloist-hub serve                      # or restart the systemd unit
+
+# in another terminal: a login code, valid once within 5 minutes
+./bin/soloist-hub pair --name browser --scopes read,control,volume,admin
+```
+
+1. Import `~/.local/share/soloist-hub/tls/ca.crt` into your browser as a
+   certificate authority. Without it, the browser warns about the connection.
+2. Open <https://localhost:8443> and enter the code.
+
+To add a phone, [make the hub reachable](deploy/systemd/README.md#reach-it-from-a-phone),
+then create a code under **Access** and scan the QR code.
+
+| View     | Shows                                                                                                    |
+| -------- | -------------------------------------------------------------------------------------------------------- |
+| Stage    | Cover, progress, transport, shuffle, repeat and volume; on desktop also what's next and the event stream |
+| Queue    | What played, what plays and up to 80 coming entries                                                      |
+| Stats    | Listening per day and by hour, top tracks, albums and artists, for a week, month or year                 |
+| History  | Every play, with search and a filter for skipped ones                                                    |
+| Device   | Connection, Soloist build and the days until it expires, raw state                                       |
+| Access   | Pairing codes, tokens, sessions and the audit log; needs `admin`, so only on this machine                |
+| Settings | Your scopes, the volume ceiling and log out                                                              |
+
+Controls your scopes don't cover are unavailable. Keys: `Space` plays or pauses,
+`←` `→` seek, `Shift` + `←` `→` skip, `↑` `↓` change the volume on the Stage, `S`
+shuffles and `R` repeats.
 
 ## Using the API
 
@@ -126,6 +159,7 @@ Soloist ──frames──► upstream ──typed events──► bus ──►
 | `internal/api`      | HTTPS gateway: checks, routes, command allowlist, SSE                                         |
 | `internal/auth`     | Tokens, sessions, pairing codes and certificates                                              |
 | `internal/store`    | SQLite (pure Go, WAL) with embedded, append-only migrations                                   |
+| `web`               | Svelte 5 dashboard, built by Vite and embedded with `go:embed`                                |
 
 ### Mirroring Soloist
 
@@ -142,6 +176,18 @@ Soloist ──frames──► upstream ──typed events──► bus ──►
   track length. Nothing is polled.
 - **Limits.** Frames are capped at 1 MiB. Unknown event types are counted and
   skipped, so a newer Soloist build doesn't break the hub.
+
+### Keeping the dashboard honest
+
+- **One stream.** Everything about playback comes from server-sent events. Each
+  connection starts with a full snapshot, repeated every 20 s, so a dropped
+  stream repairs itself.
+- **Progress** is interpolated in the browser from the same anchor, corrected
+  for the difference between its clock and the hub's.
+- **Commands** are sent one at a time, in the order pressed. Only play/pause
+  changes on screen at once; everything else waits for Soloist's event.
+- **Colour** comes from the cover, sampled in the browser and darkened until
+  white text stays readable. The cover itself is shown unaltered.
 
 ### Deciding what counts as a play
 
@@ -183,6 +229,8 @@ Beyond that:
   names and addresses.
 - **Secrets:** tokens are stored as SHA-256 hashes, and anything that looks like
   a key or token is redacted from logs.
+- **Browser:** a strict Content Security Policy allows no inline scripts and no
+  third party except Spotify's cover images.
 - **Commands:** client JSON is never forwarded. The hub checks each command
   against an allowlist and builds the Soloist frame itself.
 - **Exposure:** the gateway listens on loopback unless you configure otherwise,
@@ -203,6 +251,8 @@ Soloist's WebSocket directly. The threat model and accepted risks are in [`docs/
 | `another soloist-hub is already using this database` | `serve` is already running; stop it or use a different `--db`                    |
 | `gateway disabled: no TLS certificate` in the log    | Run `soloist-hub cert init`, then restart `serve`                                |
 | `Unknown host` (421)                                 | Add the name or IP you use to `allowed_hosts`, run `cert init` again and restart |
+| The browser says the connection isn't private        | Import `ca.crt` as a certificate authority ([Dashboard](#dashboard))             |
+| The dashboard answers "not found"                    | The binary was built without it: use `make build`, not `go build`                |
 | 403 on admin endpoints from another device           | Intended: `admin` only works on the host                                         |
 | `gofumpt missing` or `govulncheck missing`           | Run `make tools`                                                                 |
 
@@ -212,6 +262,11 @@ Soloist's WebSocket directly. The threat model and accepted risks are in [`docs/
 make tools           # pinned linters and scanners → ~/go/bin
 make lint test sec   # must pass before a change is done (sec also needs uv or pipx)
 make fake-soloist    # fake daemon on 127.0.0.1:19090, replaying recorded frames
+make dev             # dashboard with hot reload on :5173, using the hub running on :8443
+
+# browser tests: the real binary against a fake Soloist (needs Node 22.5 or newer)
+(cd web && node node_modules/@playwright/test/cli.js install --only-shell chromium)   # once, after make build
+make e2e
 ```
 
 - The shipped binary is static (`CGO_ENABLED=0`); only the race-enabled tests
@@ -223,6 +278,10 @@ make fake-soloist    # fake daemon on 127.0.0.1:19090, replaying recorded frames
   endpoint is covered as soon as it is listed.
 - The sessioniser (`internal/logger/session.go`) is pure: events in, plays out.
   Add a row to its table test for any new edge case.
+- The browser tests use a temporary database and their own ports, so they never
+  touch your Soloist or history. Every page must load without console or CSP
+  errors, request nothing from third parties, and fit a 360 px phone. The main
+  views are also checked for accessibility with axe.
 - Frames in `internal/upstream/fixtures/` were recorded from a real daemon and
   scrubbed of personal data.
 

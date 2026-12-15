@@ -59,6 +59,9 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 - Session cookie: `__Host-shub_session`, `Secure; HttpOnly; SameSite=Strict; Path=/`, 12 h idle / 7 d absolute.
 - CSRF: token returned in JSON, sent as `X-CSRF-Token`. It is an HMAC of the session secret, so a reloaded page can ask for it again and nothing extra is stored.
 
+- The dashboard's own files need no credential, as they contain no data, and skip the Origin check so that links to the hub open. They have their own rate limit and are audited like other reads. Every API route keeps all checks.
+- Pairing links carry the code in the URL fragment, which browsers don't send to servers. The QR code contains only such a link, never a token.
+
 ### TLS certificates
 
 - `soloist-hub cert init` creates a private CA (ECDSA P-256, 10 years) and a server certificate (397 days) for loopback and the configured hosts. Running it again reissues only the server certificate.
@@ -82,6 +85,7 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 | `admin` endpoints               | 30 / min, burst 10                                                                                                 |
 | Login per IP                    | 10 / min, burst 5                                                                                                  |
 | Unauthenticated per IP          | 60 / min, burst 20                                                                                                 |
+| Dashboard files per IP          | 600 / min, burst 120                                                                                               |
 | SSE connections per identity    | 4                                                                                                                  |
 
 ### Safety rails
@@ -174,7 +178,7 @@ See `dependencies_and_plugins.md`. Summary: minimal deps, lockfiles committed, `
 
 - [ ] All CI security jobs green (no HIGH/CRITICAL without a written waiver in `SECURITY-WAIVERS.md`)
 - [ ] `systemd-analyze --user security` score not worse than previous release
-- [ ] CSP / cookie flags / Host allowlist verified with an automated test
+- [ ] CSP / cookie flags / Host allowlist verified with an automated test (`make test e2e`; the e2e tests also send a cross-site request from a real browser)
 - [ ] New endpoints have scope + rate limit + audit + tests for 401/403/429
 - [ ] Threat model updated if a new boundary, asset or dependency was added
 

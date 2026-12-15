@@ -21,10 +21,10 @@ Read `docs/architecture.md` and `docs/security.md` before changing anything non-
 ## Commands
 
 ```bash
-make dev          # run hub against local Soloist + vite dev server with proxy
+make dev          # vite dev server on :5173, proxying to the hub running on :8443
 make build        # web build + go build → ./bin/soloist-hub
 make test         # go test -race ./... && (cd web && bun run test)
-make e2e          # Playwright against a fake Soloist
+make e2e          # Playwright: real hub binary against a fake Soloist
 make lint         # gofumpt check, go vet, staticcheck, golangci-lint, eslint, svelte-check, prettier
 make sec          # govulncheck, gosec, osv-scanner, semgrep, gitleaks, bun audit
 make deps-update  # see docs/dependencies_and_plugins.md

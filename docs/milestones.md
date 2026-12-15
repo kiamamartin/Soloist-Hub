@@ -116,10 +116,10 @@ Exit criteria
 **Goal:** safe remote control.
 
 **Status:** Implemented 2026-12-15, not closed. Still to do: control playback
-from a phone, try a cross-site request from a real browser, and run `trivy fs`
-(not installed or in CI yet). Differences from the plan are recorded in
+from a phone, and run `trivy fs` (not installed or in CI yet). Differences from the plan are recorded in
 `security.md`: `admin` works only on the host until client certificates arrive
-in M6, and quiet hours are not built.
+in M6, and quiet hours are not built. The cross-site
+request is now covered by `make e2e`, in Chromium.
 
 Deliverables
 
@@ -143,6 +143,11 @@ Exit criteria
 
 **Goal:** a Spotify-feeling control room with a Soloist identity (see `ui.md`).
 
+**Status:** Implemented 2026-12-15, not closed. Still to do: use it on a real
+phone, and measure the Lighthouse score. `make e2e` checks every view with axe,
+the engine behind that score, and finds no violations. What was left out or
+changed is listed in `ui.md` §8.
+
 Deliverables
 
 - Svelte 5 + Vite + TS app embedded via `go:embed`
@@ -154,7 +159,7 @@ Deliverables
 Exit criteria
 
 - Dashboard usable on phone (360 px) and desktop; all controls work through the gateway with proper scopes
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
+- [x] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 

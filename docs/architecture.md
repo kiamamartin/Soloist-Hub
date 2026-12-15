@@ -128,30 +128,32 @@ kv          (key PK, value)   -- open play; later web_api refresh token (encrypt
 
 Default bind `127.0.0.1:8443` (TLS). LAN exposure is opt-in (`listen = "0.0.0.0:8443"`), see `security.md`.
 
-| Method | Path                                 | Scope       | Rate class | Purpose                                                                   |
-| ------ | ------------------------------------ | ----------- | ---------- | ------------------------------------------------------------------------- |
-| GET    | `/api/v1/health`                     | none        | public     | liveness only (no details)                                                |
-| POST   | `/api/v1/session`                    | none        | login      | `{"credential": …}` (token or pairing code) → session cookie + CSRF token |
-| GET    | `/api/v1/session`                    | any         | read       | own name, scopes and CSRF token                                           |
-| DELETE | `/api/v1/session`                    | any         | read       | log out                                                                   |
-| GET    | `/api/v1/status`                     | `read`      | read       | hub, upstream counters, Soloist build expiry                              |
-| GET    | `/api/v1/state`                      | `read`      | read       | current snapshot                                                          |
-| GET    | `/api/v1/queue?limit=`               | `read`      | read       | queue (≤ 80)                                                              |
-| GET    | `/api/v1/events`                     | `read`      | read       | **SSE** stream                                                            |
-| GET    | `/api/v1/history?limit=&before=`     | `read`      | read       | plays, newest first; `next_before` is the cursor                          |
-| GET    | `/api/v1/stats/summary?days=`        | `read`      | read       | plays, skips, skip rate, listened time                                    |
-| GET    | `/api/v1/stats/top?by=&days=&limit=` | `read`      | read       | top `track`s or `artist`s                                                 |
-| GET    | `/api/v1/stats/heatmap?days=`        | `read`      | read       | listened ms by weekday (Sunday first) and hour                            |
-| POST   | `/api/v1/commands`                   | per command | by command | `{"command": "skip_next", "args": {…}}`                                   |
-| GET    | `/api/v1/admin/tokens`               | `admin`     | admin      | list tokens (never secrets)                                               |
-| POST   | `/api/v1/admin/tokens`               | `admin`     | admin      | create a token; the secret is returned once                               |
-| DELETE | `/api/v1/admin/tokens/{id}`          | `admin`     | admin      | revoke a token and its sessions                                           |
-| POST   | `/api/v1/admin/pairing-codes`        | `admin`     | admin      | create a pairing code                                                     |
-| GET    | `/api/v1/admin/sessions`             | `admin`     | admin      | list sessions                                                             |
-| DELETE | `/api/v1/admin/sessions/{id}`        | `admin`     | admin      | end a session                                                             |
-| GET    | `/api/v1/admin/audit?limit=&before=` | `admin`     | admin      | audit log, newest first                                                   |
-| GET    | `/api/v1/search?q=&type=`            | `search`    | —          | _M5:_ Web API search proxy                                                |
-| POST   | `/api/v1/intent`                     | `control`   | —          | _M5:_ `{"text": "play lofi beats"}`                                       |
+| Method | Path                                         | Scope       | Rate class | Purpose                                                                             |
+| ------ | -------------------------------------------- | ----------- | ---------- | ----------------------------------------------------------------------------------- |
+| GET    | `/api/v1/health`                             | none        | public     | liveness only (no details)                                                          |
+| POST   | `/api/v1/session`                            | none        | login      | `{"credential": …}` (token or pairing code) → session cookie + CSRF token           |
+| GET    | `/api/v1/session`                            | any         | read       | own name, scopes and CSRF token                                                     |
+| DELETE | `/api/v1/session`                            | any         | read       | log out                                                                             |
+| GET    | `/api/v1/status`                             | `read`      | read       | hub, upstream counters, Soloist build expiry                                        |
+| GET    | `/api/v1/state`                              | `read`      | read       | current snapshot                                                                    |
+| GET    | `/api/v1/queue?limit=`                       | `read`      | read       | queue (≤ 80)                                                                        |
+| GET    | `/api/v1/events`                             | `read`      | read       | **SSE** stream                                                                      |
+| GET    | `/api/v1/history?limit=&before=&q=&skipped=` | `read`      | read       | plays, newest first; `next_before` is the cursor, `q` matches track or artist names |
+| GET    | `/api/v1/stats/summary?days=`                | `read`      | read       | plays, skips, skip rate, listened time                                              |
+| GET    | `/api/v1/stats/top?by=&days=&limit=`         | `read`      | read       | top `track`s, `artist`s or `album`s                                                 |
+| GET    | `/api/v1/stats/daily?days=`                  | `read`      | read       | listened ms per calendar day (1–366), in the hub's time zone                        |
+| GET    | `/api/v1/stats/heatmap?days=`                | `read`      | read       | listened ms by weekday (Sunday first) and hour                                      |
+| POST   | `/api/v1/commands`                           | per command | by command | `{"command": "skip_next", "args": {…}}`                                             |
+| GET    | `/api/v1/admin/tokens`                       | `admin`     | admin      | list tokens (never secrets)                                                         |
+| POST   | `/api/v1/admin/tokens`                       | `admin`     | admin      | create a token; the secret is returned once                                         |
+| DELETE | `/api/v1/admin/tokens/{id}`                  | `admin`     | admin      | revoke a token and its sessions                                                     |
+| POST   | `/api/v1/admin/pairing-codes`                | `admin`     | admin      | create a pairing code; `hosts` lists the names other devices can use                |
+| GET    | `/api/v1/admin/sessions`                     | `admin`     | admin      | list sessions                                                                       |
+| DELETE | `/api/v1/admin/sessions/{id}`                | `admin`     | admin      | end a session                                                                       |
+| GET    | `/api/v1/admin/audit?limit=&before=`         | `admin`     | admin      | audit log, newest first                                                             |
+| GET    | `/`, `/assets/{file}`                        | none        | static     | the dashboard; holds no data                                                        |
+| GET    | `/api/v1/search?q=&type=`                    | `search`    | —          | _M5:_ Web API search proxy                                                          |
+| POST   | `/api/v1/intent`                             | `control`   | —          | _M5:_ `{"text": "play lofi beats"}`                                                 |
 
 Errors are `{"error": {"code", "message"}}` with a stable `code`; 429 carries `Retry-After`. Every response has an `X-Request-Id`.
 
@@ -168,7 +170,7 @@ Errors are `{"error": {"code", "message"}}` with a stable `code`; 429 carries `R
 | `activate`, `deactivate`                                                                                                   | `admin`                                                           |
 | anything else                                                                                                              | rejected 400, audited                                             |
 
-**Checks (order matters):** security headers and request id → `Host` allowlist → route → `Origin`/`Sec-Fetch-Site` → authentication (bearer or session cookie) → CSRF (cookie sessions, unsafe methods) → rate limit → scope → handler → audit. The client IP is the TCP peer; forwarding headers are ignored. `routes` in `internal/api/handlers.go` is the single list of endpoints, and the tests walk it, so a new endpoint can't skip these checks.
+**Checks (order matters):** security headers and request id → `Host` allowlist → route → `Origin`/`Sec-Fetch-Site` (not for the dashboard's files, so links to it work) → authentication (bearer or session cookie) → CSRF (cookie sessions, unsafe methods) → rate limit → scope → handler → audit. The client IP is the TCP peer; forwarding headers are ignored. `routes` in `internal/api/handlers.go` is the single list of endpoints, and the tests walk it, so a new endpoint can't skip these checks.
 
 Why **SSE** for the dashboard instead of WebSocket: one-way fits the event stream, works over plain HTTP/2, reconnects automatically, and is authenticated by the same `HttpOnly` session cookie. Commands go over normal `POST` with CSRF tokens.
 
@@ -194,6 +196,11 @@ Deterministic grammar first (no LLM required):
 ### 3.10 Dashboard (`web/`)
 
 Svelte 5 + Vite + TypeScript, built to static assets and embedded with `go:embed`, served under `/` with a strict CSP. See `ui.md`.
+
+- `lib/hub.svelte.ts` owns the session, the event stream and the command queue; views only read from it. `lib/api.ts` is the one place that calls `fetch`.
+- `EventSource` retries dropped connections itself but gives up on a refused one, so the client reopens it, and returns to the login page on 401.
+- Views are hash routes (`#/stats`). A pairing link is `https://host:8443/#/pair/CODE`: the fragment never reaches a server log, and the page removes it from the address bar and history.
+- `index.html` is served `no-cache`; hashed assets are cached forever.
 
 ## 4. Key flows
 

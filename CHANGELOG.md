@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased — M4 Dashboard
+
+- Web dashboard at `https://localhost:8443`, built into the binary: Stage,
+  Queue, Stats, History, Device, Access and Settings, for desktop and phone.
+- Pair a phone by scanning a QR code on the Access page.
+- API: `stats/daily`, `stats/top?by=album`, and `q` and `skipped` for `history`.
+  Top entries now include `uri` and `covers`.
+- Fixed: `stats top --by artist` and its endpoint failed once the history held
+  an item without creators, such as some podcast episodes.
+- `make e2e` and CI run browser tests against a fake Soloist that now obeys
+  commands. `make dev` starts the dashboard with hot reload.
+- Dependencies: `uplot` and `bits-ui` removed, `axe-core` added (tests only).
+
 ## Unreleased — M3 Authenticated gateway
 
 - `serve` now also runs an HTTPS gateway on `127.0.0.1:8443`, once

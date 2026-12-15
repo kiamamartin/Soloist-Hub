@@ -16,31 +16,33 @@
 
 ### Colour tokens
 
-| Token         | Value     | Use                                                                                   |
-| ------------- | --------- | ------------------------------------------------------------------------------------- |
-| `--bg-0`      | `#0B0B0C` | app background ("the dark hall")                                                      |
-| `--bg-1`      | `#121214` | panels                                                                                |
-| `--bg-2`      | `#1C1C1F` | cards, hover                                                                          |
-| `--bg-3`      | `#2A2A2E` | inputs, pressed                                                                       |
-| `--fg-0`      | `#FFFFFF` | primary text                                                                          |
-| `--fg-1`      | `#B3B3B8` | secondary text                                                                        |
-| `--fg-2`      | `#6E6E76` | tertiary / disabled                                                                   |
-| `--accent`    | `#1ED760` | play, active, success (Spotify-esque green)                                           |
-| `--spotlight` | `#F5C451` | **Soloist touch**: the spotlight — focus rings, "live" indicator, highlights in stats |
-| `--warn`      | `#FFB020` | expiry ≤ 14 days, rate-limit                                                          |
-| `--danger`    | `#FF4D5E` | expired, auth failures, revoke                                                        |
-| `--info`      | `#5AA9FF` | links, neutral info                                                                   |
+| Token                       | Value           | Use                                                                                   |
+| --------------------------- | --------------- | ------------------------------------------------------------------------------------- |
+| `--bg-0`                    | `#0B0B0C`       | app background ("the dark hall")                                                      |
+| `--bg-1`                    | `#141416`       | panels when transparency is off                                                       |
+| `--bg-2`                    | `#1F1F22`       | menus, dialogs, cover placeholders                                                    |
+| `--glass`, `--glass-strong` | white 6 %, 12 % | frosted panels; hover, inputs                                                         |
+| `--fg-0`                    | `#FFFFFF`       | primary text                                                                          |
+| `--fg-1`                    | `#C4C4CA`       | secondary text                                                                        |
+| `--fg-2`                    | `#A9A9B1`       | tertiary text                                                                         |
+| `--accent`                  | `#1ED760`       | play, active, success (Spotify-esque green)                                           |
+| `--spotlight`               | `#F5C451`       | **Soloist touch**: the spotlight — focus rings, "live" indicator, highlights in stats |
+| `--warn`                    | `#FFB020`       | expiry ≤ 14 days, rate-limit                                                          |
+| `--danger`                  | `#FF7A86`       | expired, auth failures, revoke                                                        |
+| `--info`                    | `#7DBBFF`       | links, neutral info                                                                   |
 
 Contrast: all text pairs ≥ 4.5:1 on their background; the green and spotlight are used for fills/icons with dark text on top, or as text only at ≥ 18 px bold.
 
 ### Dynamic theming
 
-Extract the dominant colour from the current cover (small canvas sample of the `small` cover size) and paint a **top-down gradient** `cover-colour → --bg-0` behind Now Playing — the Spotify feel. Clamp lightness so text contrast never drops below 4.5:1. Respect `prefers-reduced-motion` (no colour transitions).
+Each quadrant of the cover gives one colour (sampled on a small canvas). They become large, slowly drifting blobs of light behind every view, darkened until white text keeps its contrast. `prefers-reduced-motion` stops the drift; `prefers-contrast` and `prefers-reduced-transparency` replace the frosted panels with solid ones.
+
+The artwork-led backdrop, frosted panels with hairline borders, floating player pill, filled transport icons and thick progress bar are inspired by [BitChord](https://github.com/kushagrasinghx/BitChord). Ideas only: it is GPLv3, so no code or assets were taken.
 
 ### The spotlight motif (Soloist identity)
 
 - A soft radial glow (`--spotlight` at 8–12 % alpha) sits _above_ the cover art, as if a stage light is on the performer.
-- When playback pauses, the light dims (opacity 0.3); when Soloist is disconnected, it turns off and the cover desaturates.
+- When playback pauses, the light dims; when Soloist is disconnected, it goes out. The cover stays as it is, because artwork must be shown unaltered.
 - Logo idea: a single filled circle (the spot) over a thin horizontal line (the stage). Original mark — no Spotify waves.
 - Empty states use the dark stage with the light off: "The stage is empty. Start something from any Spotify app."
 
@@ -52,9 +54,9 @@ Extract the dominant colour from the current cover (small canvas sample of the `
 
 ### Shape & motion
 
-- Radius: 8 px cards, 4 px inputs, full-round play button & avatars.
+- Radius: 18 px cards, 10 px covers and inputs, full-round buttons and player pill.
 - Motion: 150–200 ms ease-out; progress bar interpolates at 60 fps via `requestAnimationFrame` from `position_sync` anchors (no polling).
-- Icons: Lucide (`@lucide/svelte`), 20/24 px, 1.75 stroke.
+- Icons: Lucide (`@lucide/svelte`); transport icons are filled.
 
 ## 3. Layout
 
@@ -78,8 +80,7 @@ Extract the dominant colour from the current cover (small canvas sample of the `
 ### Mobile (< 768 px)
 
 - Full-screen Now Playing (big cover, gradient, controls), bottom tab bar: Stage · Queue · Stats · More.
-- Mini player pinned above tab bar on other tabs.
-- Swipe up on Now Playing → Queue.
+- The player pill floats above the tab bar on other tabs.
 
 ## 4. Views
 
@@ -99,36 +100,34 @@ Extract the dominant colour from the current cover (small canvas sample of the `
 
 ### 4.3 Stats (from the logger)
 
-- Header tiles: listening hours (7/30/365 d), plays, skip rate, top source.
-- Top tracks / artists / albums (cover grid, Spotify-shelf style, horizontal scroll).
+- Period: week, month or year. Tiles: time listened, plays, share played to the end, skip rate.
+- Top tracks and albums (cover shelf), top artists (ranked).
 - Listening heatmap: day-of-week × hour (spotlight-amber scale).
-- Daily minutes line chart; completion vs skip bar.
-- Date range picker; everything also downloadable as CSV.
-- Charts: uPlot (tiny, canvas) styled with tokens.
+- Listening per day as bars, the highest one highlighted.
+- Charts are plain HTML. The daily chart has a value readout on hover, and a table view.
 
 ### 4.4 History
 
-- Infinite list of plays: time, cover, title, listened/duration, badges (skipped, completed, autoplay). Filter by date, artist, skipped.
+- Plays grouped by day, 50 at a time: cover, title, listened/duration, time, badges (skipped, completed, autoplay). Search by track or artist; filter skipped.
 
 ### 4.5 Device & Health
 
 - Device name, active/inactive, logged-in state, Soloist version & build date, **expiry countdown** (ring gauge: green > 14 d, warn ≤ 14, danger ≤ 3, expired).
-- Upstream status, reconnect count, last event age, WS endpoint (loopback), hub uptime.
-- Playback options: shuffle, repeat, playback speed, modes (from `options`).
+- Connection count, events received and unreadable, hub version and uptime.
 - Raw inspector: collapsible JSON of last `playback_state` (mono, copy button) — redacted where needed.
 
 ### 4.6 Access (admin)
 
 - Tokens table: name, scopes (chips), last used, expiry, revoke.
-- Create token wizard → shows secret once + QR code (for the phone), with "I've copied it" confirmation.
-- Pairing code generator (countdown).
+- Create a token: the secret is shown once.
+- Create a pairing code: shown with its countdown and a QR code of the login link.
 - Client certificates (M6): issue, download `.p12`, revoke.
-- Audit log: time, actor, action, args, result, IP; filter; export.
+- Audit log: time, who, action, result, address; text filter.
 - Active sessions: device/UA, IP, last seen, kill session.
 
 ### 4.7 Settings
 
-- Volume ceiling, quiet hours, play/skip thresholds, retention, theme (dark only v1; "dim stage" high-contrast variant), Web API connect/disconnect.
+- Read-only: own scopes, volume ceiling, shortcuts, log out. Hub settings live in `config.toml`, so a stolen login can't change them.
 
 ## 5. States & feedback
 
@@ -137,11 +136,11 @@ Extract the dominant colour from the current cover (small canvas sample of the `
 | Upstream down           | Spotlight off, banner "Soloist isn't reachable — is the service running?" + `systemctl --user status soloist` copy button |
 | Not logged in (Soloist) | Stage shows "Select _<device name>_ in any Spotify app to wake it up"                                                     |
 | Build ≤ 14 d            | Persistent warn banner with link to official downloads page                                                               |
-| Expired (exit 10)       | Danger takeover on Health, controls disabled                                                                              |
+| Expired (exit 10)       | Danger banner on every view, with a link to the official page                                                             |
 | 401                     | Redirect to pairing screen                                                                                                |
 | 403                     | Toast "Your access key can't do that" (no detail leak)                                                                    |
-| 429                     | Toast with retry-after countdown; disable control briefly                                                                 |
-| Command pending         | Optimistic UI only for play/pause; others show spinner until confirming event arrives (≤ 3 s, then revert + toast)        |
+| 429                     | Toast                                                                                                                     |
+| Command pending         | Optimistic UI only for play/pause; the rest follows the confirming event. Commands pressed meanwhile are sent in order    |
 
 ## 6. Accessibility
 
@@ -155,4 +154,16 @@ Extract the dominant colour from the current cover (small canvas sample of the `
 - Svelte 5 runes for stores: `playback`, `queue`, `health`, `session`; one SSE client module feeds them.
 - No external fonts/CDNs at runtime; only images from `i.scdn.co` allowed by CSP.
 - Built assets fingerprinted; served with long cache + `index.html` no-cache.
-- Component kit: headless (Bits UI or Melt UI) + own styles — no heavy design system.
+- No component kit: native elements, including `<dialog>`.
+
+## 8. Not built
+
+| Planned                                                 | Status                                                                |
+| ------------------------------------------------------- | --------------------------------------------------------------------- |
+| Search, command bar (`/`, `Ctrl+K`), add to queue       | M5                                                                    |
+| Client certificates                                     | M6                                                                    |
+| CSV download in the browser                             | use `soloist-hub data export`                                         |
+| Date picker, top source, completion chart, audit export | left out; add when missed                                             |
+| "Dim stage" theme                                       | the browser's contrast and transparency settings are followed instead |
+| Swipe up for the queue                                  | left out; the Queue tab is one tap away                               |
+| Editing settings                                        | left out on purpose, see §4.7                                         |
