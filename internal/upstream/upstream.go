@@ -235,7 +235,7 @@ func (c *Client) session(ctx context.Context) (connected bool, err error) {
 	c.publish(sessCtx, bus.Event{Kind: bus.KindUpstreamUp, At: c.clock.Now()})
 	go c.resync(sessCtx)
 
-	prev := &prevPlayback{}
+	cur := &connState{}
 	for {
 		typ, data, err := conn.Read(sessCtx)
 		if err != nil {
@@ -245,7 +245,7 @@ func (c *Client) session(ctx context.Context) (connected bool, err error) {
 			continue
 		}
 		c.frames.Add(1)
-		kind, events, derr := decodeFrame(data, prev, c.clock.Now().UnixMilli())
+		kind, events, derr := decodeFrame(data, cur, c.clock.Now().UnixMilli())
 		if derr != nil {
 			c.decodeErrors.Add(1)
 			c.log.Warn("upstream: frame decode failed, skipping", "type", kind, "err", logx.RedactValue(derr))

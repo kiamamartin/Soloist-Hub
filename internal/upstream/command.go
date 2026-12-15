@@ -54,11 +54,15 @@ func SetShuffle(enabled bool) Command {
 	return Command{Name: "set_shuffle", Args: map[string]any{"enabled": enabled}}
 }
 
-// SetRepeatContext sets repeat to the whole context.
-func SetRepeatContext() Command { return Command{Name: "set_repeat_context"} }
+// SetRepeatContext turns repeating the whole context on or off.
+func SetRepeatContext(enabled bool) Command {
+	return Command{Name: "set_repeat_context", Args: map[string]any{"enabled": enabled}}
+}
 
-// SetRepeatTrack sets repeat to the current track.
-func SetRepeatTrack() Command { return Command{Name: "set_repeat_track"} }
+// SetRepeatTrack turns repeating the current track on or off.
+func SetRepeatTrack(enabled bool) Command {
+	return Command{Name: "set_repeat_track", Args: map[string]any{"enabled": enabled}}
+}
 
 // AddToQueue queues a track URI (Soloist accepts track URIs only).
 func AddToQueue(uri string) Command {

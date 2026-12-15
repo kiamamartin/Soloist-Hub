@@ -128,6 +128,9 @@ func TestClientConnectsResyncsAndSends(t *testing.T) {
 	if pb.Item == nil || pb.Item.Name != "Example Track" || pb.Item.DurationMS <= 0 {
 		t.Fatalf("playback item = %+v", pb.Item)
 	}
+	if pb.Item.AlbumName != "Example Album" || pb.Item.AlbumURI == "" {
+		t.Fatalf("album = %q (%q)", pb.Item.AlbumName, pb.Item.AlbumURI)
+	}
 	if len(pb.Available) == 0 || pb.Available[0] != "add_to_queue" {
 		t.Fatalf("available actions = %v", pb.Available)
 	}
@@ -325,7 +328,7 @@ func TestDecodeDerivedEvents(t *testing.T) {
 			`"position":{"position_ms":0,"timestamp_ms":1700000000000,"speed":1},"volume":10,"is_active":true,`+
 			`"options":{"shuffle":%v,"repeat":%q,"playback_speed":1}}`, uri, ctxURI, shuffle, repeat))
 	}
-	prev := &prevPlayback{}
+	prev := &connState{}
 	_, evs, err := decodeFrame(frame("spotify:track:a", "spotify:playlist:1", "off", false), prev, 1_700_000_000_000)
 	if err != nil || len(evs) != 1 {
 		t.Fatalf("first frame: events=%v err=%v", evs, err)
@@ -348,7 +351,7 @@ func TestDecodeDerivedEvents(t *testing.T) {
 	frame2 := func(active bool, name string) []byte {
 		return []byte(fmt.Sprintf(`{"type":"auth_state","logged_in":true,"is_active":%v,"device_name":%q}`, active, name))
 	}
-	prev2 := &prevPlayback{}
+	prev2 := &connState{}
 	_, evs, _ = decodeFrame(frame2(false, "dev"), prev2, 0)
 	if len(evs) != 1 {
 		t.Fatalf("first auth events = %v", evs)
@@ -356,6 +359,97 @@ func TestDecodeDerivedEvents(t *testing.T) {
 	_, evs, _ = decodeFrame(frame2(true, "dev"), prev2, 0)
 	if len(evs) != 2 || evs[1].Kind != bus.KindDeviceChanged {
 		t.Fatalf("auth change events = %v", evs)
+	}
+}
+
+func TestDecodeGranularEvents(t *testing.T) {
+	const t0 = 1_700_000_000_000
+	cur := &connState{}
+	step := func(atMS int64, frame string) []bus.Event {
+		t.Helper()
+		_, evs, err := decodeFrame([]byte(frame), cur, atMS)
+		if err != nil {
+			t.Fatalf("%s: %v", frame, err)
+		}
+		return evs
+	}
+	item := func(uri string) string {
+		return `{"uri":"` + uri + `","decorations":{"playback":{"duration_ms":200000}}}`
+	}
+	step(t0, `{"type":"auth_state","logged_in":true,"is_active":true,"device_name":"dev"}`)
+	first := step(t0, `{"type":"playback_state","status":"playing","item":`+item("a")+
+		`,"position":{"position_ms":0,"timestamp_ms":1700000000000,"speed":1},"is_active":true,"options":{"playback_speed":1}}`)[0].Playback
+
+	tests := []struct {
+		name  string
+		at    int64
+		frame string
+		kind  bus.Kind
+		check func(pb *bus.Playback) bool
+	}{
+		{
+			"pause freezes the position", t0 + 10_000, `{"type":"playback_changed","status":"paused"}`, bus.KindPlaybackChanged,
+			func(pb *bus.Playback) bool {
+				return pb.Status == "paused" && pb.Position == bus.Position{PositionMS: 10_000, TimestampMS: t0 + 10_000}
+			},
+		},
+		{
+			"resume restarts from there", t0 + 60_000, `{"type":"playback_changed","status":"playing"}`, bus.KindPlaybackChanged,
+			func(pb *bus.Playback) bool {
+				return pb.Position == bus.Position{PositionMS: 10_000, TimestampMS: t0 + 60_000, Speed: 1}
+			},
+		},
+		{
+			"seek", t0 + 61_000, `{"type":"position_sync","position":{"position_ms":90000,"timestamp_ms":1700000061000,"speed":1}}`, bus.KindPositionSync,
+			func(pb *bus.Playback) bool { return pb.Position.PositionMS == 90_000 && pb.Item.URI == "a" },
+		},
+		{
+			"track change drops the old anchor", t0 + 70_000, `{"type":"track_changed","item":` + item("b") + `}`, bus.KindTrackChanged,
+			func(pb *bus.Playback) bool {
+				return pb.Item.URI == "b" && pb.Position == bus.Position{TimestampMS: t0 + 70_000, Speed: 1}
+			},
+		},
+		{
+			"context", t0 + 70_000, `{"type":"context_changed","context":{"uri":"ctx"}}`, bus.KindContextChanged,
+			func(pb *bus.Playback) bool { return pb.Context.URI == "ctx" },
+		},
+		{
+			"options", t0 + 70_000, `{"type":"options_changed","options":{"shuffle":true,"repeat":"track"}}`, bus.KindOptionsChanged,
+			func(pb *bus.Playback) bool { return pb.Options.Shuffle && pb.Options.Repeat == "track" },
+		},
+		{
+			"device", t0 + 71_000, `{"type":"device_changed","is_active":false,"device_name":"dev"}`, bus.KindDeviceChanged,
+			func(pb *bus.Playback) bool { return !pb.IsActive && cur.auth.LoggedIn },
+		},
+	}
+	for _, tt := range tests {
+		evs := step(tt.at, tt.frame)
+		if len(evs) != 1 || evs[0].Kind != tt.kind || evs[0].Playback == nil || !tt.check(evs[0].Playback) {
+			t.Fatalf("%s: events = %+v, playback = %+v", tt.name, evs, cur.playback)
+		}
+	}
+	if first.Status != "playing" || first.Item.URI != "a" || first.Position.PositionMS != 0 {
+		t.Fatalf("published playback was mutated: %+v", first)
+	}
+	// A snapshot agreeing with the granular events derives no extra changes.
+	evs := step(t0+72_000, `{"type":"playback_state","status":"playing","item":`+item("b")+
+		`,"context":{"uri":"ctx"},"options":{"shuffle":true,"repeat":"track"}}`)
+	if len(evs) != 1 {
+		t.Fatalf("redundant snapshot events = %+v", evs)
+	}
+}
+
+func TestDecodeExplicit(t *testing.T) {
+	for ratings, want := range map[string]bool{`[]`: false, `["explicit"]`: true} {
+		frame := `{"type":"playback_state","status":"playing","item":{"uri":"spotify:track:a",` +
+			`"decorations":{"playback":{"duration_ms":1000,"content_ratings":` + ratings + `}}}}`
+		_, evs, err := decodeFrame([]byte(frame), &connState{}, 0)
+		if err != nil || len(evs) != 1 {
+			t.Fatalf("events=%v err=%v", evs, err)
+		}
+		if got := evs[0].Playback.Item.Explicit; got != want {
+			t.Fatalf("ratings %s: Explicit = %v, want %v", ratings, got, want)
+		}
 	}
 }
 

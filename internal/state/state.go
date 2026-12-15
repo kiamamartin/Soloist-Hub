@@ -88,15 +88,6 @@ func (s *Store) Apply(ev bus.Event) {
 		s.connected = true
 	case bus.KindUpstreamDown:
 		s.connected = false
-	case bus.KindAuthState, bus.KindDeviceChanged:
-		if ev.Auth != nil {
-			a := *ev.Auth
-			s.auth = &a
-		}
-	case bus.KindPlaybackState, bus.KindTrackChanged, bus.KindContextChanged, bus.KindOptionsChanged:
-		if ev.Playback != nil {
-			s.playback = clonePlayback(ev.Playback)
-		}
 	case bus.KindQueueChanged:
 		if ev.Queue != nil {
 			s.queue = cloneQueue(*ev.Queue)
@@ -107,6 +98,13 @@ func (s *Store) Apply(ev bus.Event) {
 		}
 	case bus.KindCommandResult, bus.KindError:
 		// No snapshot change: Soloist confirms effects via state events.
+	}
+	if ev.Auth != nil {
+		a := *ev.Auth
+		s.auth = &a
+	}
+	if ev.Playback != nil {
+		s.playback = clonePlayback(ev.Playback)
 	}
 }
 

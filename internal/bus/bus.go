@@ -23,14 +23,19 @@ const (
 	KindAuthState Kind = "auth_state"
 	// KindPlaybackState carries a full playback_state snapshot.
 	KindPlaybackState Kind = "playback_state"
-	// KindTrackChanged is derived when the current item's URI changes.
+	// KindTrackChanged is published when the current item changes. This and
+	// the other playback kinds below carry the full patched Playback.
 	KindTrackChanged Kind = "track_changed"
-	// KindDeviceChanged is derived when device/active auth state changes.
+	// KindDeviceChanged is published when the device name or active state changes.
 	KindDeviceChanged Kind = "device_changed"
-	// KindContextChanged is derived when the playback context URI changes.
+	// KindContextChanged is published when the playback context changes.
 	KindContextChanged Kind = "context_changed"
-	// KindOptionsChanged is derived when shuffle/repeat options change.
+	// KindOptionsChanged is published when playback options change.
 	KindOptionsChanged Kind = "options_changed"
+	// KindPlaybackChanged is published when the status changes (pause, …).
+	KindPlaybackChanged Kind = "playback_changed"
+	// KindPositionSync is published when the position anchor changes.
+	KindPositionSync Kind = "position_sync"
 	// KindQueueChanged carries a queue_changed frame.
 	KindQueueChanged Kind = "queue_changed"
 	// KindVolumeChanged carries a volume_changed frame.
@@ -71,6 +76,7 @@ type Track struct {
 	Covers     []Cover
 	Creators   []Creator
 	DurationMS int64
+	Explicit   bool
 }
 
 // Position is a Soloist position anchor: position_ms at timestamp_ms,
