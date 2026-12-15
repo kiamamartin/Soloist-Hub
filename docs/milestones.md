@@ -46,6 +46,9 @@ svc   core  logger gateway UI  search hardening
 
 **Goal:** Soloist runs as a reliable service; repo is set up the secure way from commit 1.
 
+**Status:** Implemented, not closed. Still to do: reboot once and check that
+`soloist` is running afterwards. It was installed after the last boot.
+
 Deliverables
 
 - `deploy/systemd/soloist.service` (fixed `--ws 127.0.0.1:9090`, `RestartPreventExitStatus=10`, sandboxing from `security.md` §6)
@@ -59,7 +62,7 @@ Exit criteria
 - `systemctl --user status soloist` healthy across reboot; device visible in Spotify app
 - `soloist ctl -w 127.0.0.1:9090 now --json` works
 - CI green on an empty `main.go`
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
+- [x] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -107,7 +110,7 @@ Deliverables
 Exit criteria
 
 - One week of real listening logged with no duplicate/phantom plays (spot-checked against Spotify's own recently-played)
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
+- [x] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -116,10 +119,10 @@ Exit criteria
 **Goal:** safe remote control.
 
 **Status:** Implemented 2026-12-15, not closed. Still to do: control playback
-from a phone, and run `trivy fs` (not installed or in CI yet). Differences from the plan are recorded in
+from a phone. `trivy fs` (v0.77.0) is clean, and `make e2e` covers the
+cross-site request in a real browser. Differences from the plan are recorded in
 `security.md`: `admin` works only on the host until client certificates arrive
-in M6, and quiet hours are not built. The cross-site
-request is now covered by `make e2e`, in Chromium.
+in M6, and quiet hours are not built.
 
 Deliverables
 
@@ -135,7 +138,7 @@ Exit criteria
 
 - Control playback from phone over LAN/VPN with a `control`-scoped token; same token cannot change volume beyond ceiling or call admin
 - `semgrep`, `gosec`, `trivy fs` clean; manual check with `curl` + browser devtools CSRF attempt fails
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
+- [x] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 
@@ -167,6 +170,11 @@ Exit criteria
 
 **Goal:** "type what you want to hear".
 
+**Status:** Implemented 2026-12-15, not closed. Still to do: connect a real
+Spotify app and run the exit criteria below against it. Until then, everything
+on Spotify's side is tested against a fake (`internal/webapi/fakespotify`).
+"Metadata" is what search returns; nothing needs more yet.
+
 Deliverables
 
 - `internal/webapi`: PKCE login, encrypted refresh token, search, metadata
@@ -177,7 +185,7 @@ Deliverables
 Exit criteria
 
 - "play <album>", "queue <track>", "volume 30", "next" work end-to-end from the dashboard and via `curl`
-- [ ] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
+- [x] `README.md` reviewed and updated for this milestone per the milestone closure rule above (commands, prerequisites and paths verified by running them)
 
 ---
 

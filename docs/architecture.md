@@ -121,7 +121,7 @@ sessions    (id PK, token_id FK, hash UNIQUE, created_at, last_seen_at, expires_
 pairing_codes(hash PK, name, scopes, expires_at)
 audit_log   (id PK, at, actor, actor_kind, action, target, args_json, result, ip)
 client_certs(serial PK, name, fingerprint, not_after, revoked_at)
-kv          (key PK, value)   -- open play; later web_api refresh token (encrypted), build expiry
+kv          (key PK, value)   -- open play; spotify_login (encrypted)
 ```
 
 ### 3.6 Gateway API (`internal/api`)
@@ -152,8 +152,11 @@ Default bind `127.0.0.1:8443` (TLS). LAN exposure is opt-in (`listen = "0.0.0.0:
 | DELETE | `/api/v1/admin/sessions/{id}`                | `admin`     | admin      | end a session                                                                       |
 | GET    | `/api/v1/admin/audit?limit=&before=`         | `admin`     | admin      | audit log, newest first                                                             |
 | GET    | `/`, `/assets/{file}`                        | none        | static     | the dashboard; holds no data                                                        |
-| GET    | `/api/v1/search?q=&type=`                    | `search`    | —          | _M5:_ Web API search proxy                                                          |
-| POST   | `/api/v1/intent`                             | `control`   | —          | _M5:_ `{"text": "play lofi beats"}`                                                 |
+| GET    | `/api/v1/search?q=&type=&limit=`             | `search`    | search     | Spotify search: `best` match and `items`; at most 10 per type                       |
+| POST   | `/api/v1/intent`                             | per command | by command | `{"text": "play lofi beats"}`, see §3.8                                             |
+| POST   | `/api/v1/admin/spotify/login`                | `admin`     | admin      | start connecting Spotify; returns the URL to open                                   |
+| DELETE | `/api/v1/admin/spotify`                      | `admin`     | admin      | forget the Spotify login                                                            |
+| GET    | `/oauth/callback`                            | none        | login      | where Spotify sends the browser back; needs the single-use `state`                  |
 
 Errors are `{"error": {"code", "message"}}` with a stable `code`; 429 carries `Retry-After`. Every response has an `X-Request-Id`.
 
@@ -176,16 +179,22 @@ Why **SSE** for the dashboard instead of WebSocket: one-way fits the event strea
 
 ### 3.7 Web API adapter (`internal/webapi`)
 
-- OAuth 2.0 Authorization Code **with PKCE**, redirect to `https://127.0.0.1:8443/oauth/callback`.
-- Refresh token encrypted at rest (AES-GCM, key from systemd credential or a 0600 key file).
-- Uses: search (tracks, albums, playlists, episodes), richer metadata, playlist reads. Result URIs feed `play` / `add_to_queue` on Soloist.
-- Respect `Retry-After`; cache search results briefly (60 s).
+Checked against Spotify's documentation on 2026-12-15 (Personal tier).
+
+- **Login:** Authorization Code with PKCE, no client secret and no scopes, because search needs none. One account per hub, connected by an admin.
+- **Callback:** `https://127.0.0.1:<port>/oauth/callback`. Spotify refuses `localhost`, and the `SameSite=Strict` session cookie isn't sent on the way back, so the request is authenticated by `state`: 256 random bits, single use, 10 minutes, created only by an admin's request. The browser then returns to the host name it started from, where its session is.
+- **Tokens:** the refresh token is stored in `kv`, encrypted with AES-256-GCM and a key file (`webapi.key`, `0600`) beside the database. Access tokens stay in memory. Spotify replaces the refresh token on each use, so refreshes run one at a time, are not cancelled halfway, and are stored before they are used.
+- **End of a login:** Spotify honours it for 180 days from connecting. `/api/v1/status` reports the date. `invalid_grant` deletes the login; outages and `429` don't.
+- **Search:** tracks, albums, artists, playlists, shows and episodes, at most 10 per type, with Spotify's `best_match`. Answers are cached for 60 s. After a `429` the hub doesn't call Spotify until `Retry-After` has passed, and passes the wait on.
+- Playlist contents and extra metadata are not fetched: nothing needs them yet.
 
 ### 3.8 Intent parser (`internal/intent`)
 
-Deterministic grammar first (no LLM required):
-`play <query>`, `queue <query>`, `pause`, `resume`, `next`, `back`, `volume <0-100|up|down>`, `shuffle on|off`, `repeat off|track|context`, `what's playing`.
-`<query>` → Web API search → best match → command. An LLM/voice front-end can later call `/api/v1/intent` as just another scoped client — it never gets more power than the token it holds.
+A fixed grammar, no LLM: `play [type] <query>`, `queue <query>`, `pause`/`stop`, `resume`, `next`/`skip`, `back`/`previous`, `volume <0-100|up|down>`, `shuffle [on|off]`, `repeat [off|track|context]`, `what's playing`. Anything else is a search, so `next to me` finds a song instead of skipping one.
+
+The parser decides nothing about permissions. The API runs the result through the same function as `/commands`: allowlist, scope, rate limit, volume ceiling and audit. `play` and `queue` with a query need both `control` and `search`, and count against both budgets. An LLM or voice front-end can later call `/api/v1/intent` as just another client, with no more power than its token.
+
+Answers carry `action` and, as it applies, the `item` picked or playing, the `command` result, or search `results`.
 
 ### 3.9 Health (`internal/health`)
 
@@ -215,8 +224,8 @@ phone ─POST /commands {skip_next} (Bearer)─► authn ─► scope control �
 **"play lofi beats"**
 
 ```
-POST /intent ─► parse(play, "lofi beats") ─► webapi.Search ─► pick top playlist/track URI
-            ─► upstream.Send(play{uri}) ─► confirm via context_changed/track_changed
+POST /intent ─► parse(play, "lofi beats") ─► scopes search + control ─► webapi.Search ─► best match
+            ─► runCommand(play{uri}) ─► upstream.Send ─► confirm via playback events
 ```
 
 ## 5. Deployment
@@ -224,11 +233,12 @@ POST /intent ─► parse(play, "lofi beats") ─► webapi.Search ─► pick t
 - Two **systemd user units** (`deploy/systemd/`): `soloist.service` (runs Soloist with `--ws 127.0.0.1:9090`) and `soloist-hub.service` (`After=`/`Wants=` soloist).
 - Configuration (all optional; unknown keys are errors):
 
-  | Key             | Default          | Meaning                                                           |
-  | --------------- | ---------------- | ----------------------------------------------------------------- |
-  | `listen`        | `127.0.0.1:8443` | gateway address, as IP:PORT                                       |
-  | `allowed_hosts` | `[]`             | extra host names or IPs clients use; also go into the certificate |
-  | `max_volume`    | `80`             | ceiling for `set_volume`, whatever the scope                      |
+  | Key                 | Default          | Meaning                                                           |
+  | ------------------- | ---------------- | ----------------------------------------------------------------- |
+  | `listen`            | `127.0.0.1:8443` | gateway address, as IP:PORT                                       |
+  | `allowed_hosts`     | `[]`             | extra host names or IPs clients use; also go into the certificate |
+  | `max_volume`        | `80`             | ceiling for `set_volume`, whatever the scope                      |
+  | `spotify_client_id` | none             | enables search; identifies the Spotify app and is not a secret    |
 
 - Without a certificate (`soloist-hub cert init`), `serve` runs the logger only. There is no plaintext mode.
 - Paths: config `~/.config/soloist-hub/config.toml`, data `~/.local/share/soloist-hub/` (hub.db, tls/), secrets via `systemd-creds` where available.

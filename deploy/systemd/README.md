@@ -70,7 +70,7 @@ Import `~/.local/share/soloist-hub/tls/ca.crt` into your browser as a certificat
 authority, open <https://localhost:8443> and log in with a code:
 
 ```bash
-~/.local/bin/soloist-hub pair --name browser --scopes read,control,volume,admin
+~/.local/bin/soloist-hub pair --name browser --scopes read,control,volume,search,admin
 ```
 
 ### Reach it from a phone

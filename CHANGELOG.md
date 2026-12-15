@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — M5 Search and text commands
+
+- Type `play album kid a`, `queue …`, `volume 30` or `next` in the dashboard
+  (`/` or `Ctrl+K`), or send it to `/api/v1/intent`. Anything else searches.
+- `/api/v1/search`, and the `search` scope, now work.
+- Search needs your own Spotify app: `spotify_client_id` in the config, then
+  **Settings → Connect Spotify**. See the README.
+- OAuth codes and tokens are redacted from logs.
+- No new dependencies.
+
 ## Unreleased — M4 Dashboard
 
 - Web dashboard at `https://localhost:8443`, built into the binary: Stage,

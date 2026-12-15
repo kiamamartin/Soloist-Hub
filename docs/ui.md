@@ -91,12 +91,12 @@ The artwork-led backdrop, frosted panels with hairline borders, floating player 
 - Controls: prev, play/pause, next, shuffle, repeat (off/context/track cycle), volume slider (debounced 150 ms, capped by server ceiling — show the ceiling as a tick on the slider).
 - Context chip: "Playing from _Playlist name_" / "Autoplay".
 - Spotlight state + "live" dot (green = connected, spotlight-amber = reconnecting, grey = down).
-- `Ctrl+K` / `/` command bar (M5): "play …", "queue …", "volume 30".
+- `Ctrl+K` / `/` opens search and commands (§4.8).
 
 ### 4.2 Queue
 
 - Previous (collapsed) · **Now** · Up next (up to 80, fetched with `get_queue`), each row with source tag: `context` / `queue` / `autoplay`.
-- Add-to-queue via search (M5). Reorder/jump not available (Soloist limitation, upstream #37) — show a subtle tooltip instead of a dead button.
+- Add to the queue from search (§4.8). Reorder/jump not available (Soloist limitation, upstream #37) — show a subtle tooltip instead of a dead button.
 
 ### 4.3 Stats (from the logger)
 
@@ -127,7 +127,14 @@ The artwork-led backdrop, frosted panels with hairline borders, floating player 
 
 ### 4.7 Settings
 
-- Read-only: own scopes, volume ceiling, shortcuts, log out. Hub settings live in `config.toml`, so a stolen login can't change them.
+- Own scopes, volume ceiling, shortcuts, log out. Search: connection state, the date Spotify ends it, and for admins connect/disconnect. Hub settings live in `config.toml`, so a stolen login can't change them.
+
+### 4.8 Search and commands
+
+- A native dialog, opened with `/`, `Ctrl+K` or the Search button in the navigation.
+- Enter sends the line to `/api/v1/intent`; there is no search-as-you-type, which would spend Spotify's quota.
+- A command closes the dialog and confirms in a toast. Errors and answers stay in it. Search results list the best match first, each with play and, for tracks, queue.
+- Without a Spotify connection or the `search` scope, it says so and offers the commands that still work.
 
 ## 5. States & feedback
 
@@ -160,7 +167,6 @@ The artwork-led backdrop, frosted panels with hairline borders, floating player 
 
 | Planned                                                 | Status                                                                |
 | ------------------------------------------------------- | --------------------------------------------------------------------- |
-| Search, command bar (`/`, `Ctrl+K`), add to queue       | M5                                                                    |
 | Client certificates                                     | M6                                                                    |
 | CSV download in the browser                             | use `soloist-hub data export`                                         |
 | Date picker, top source, completion chart, audit export | left out; add when missed                                             |

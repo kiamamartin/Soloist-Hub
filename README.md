@@ -9,6 +9,7 @@ it and:
 
 - serves a web dashboard, for desktop and phone, with live playback, controls,
   queue, history, statistics and access management
+- searches Spotify and runs text like `play album kid a` or `volume 30`
 - serves the HTTPS API behind it, with scoped tokens, rate limits, a volume
   ceiling and an audit log
 - records your listening history to a local SQLite database, and lists, ranks,
@@ -66,11 +67,12 @@ reconnects if Soloist restarts, and picks up an unfinished track when restarted.
 To run it in the background, install the
 [systemd unit](deploy/systemd/README.md#soloist-hubservice).
 
-| File                                | Contents                                                                   |
-| ----------------------------------- | -------------------------------------------------------------------------- |
-| `~/.local/share/soloist-hub/hub.db` | History, token hashes and audit log (`--db` or `$XDG_DATA_HOME` to change) |
-| `~/.local/share/soloist-hub/tls/`   | Private CA and server certificate                                          |
-| `~/.config/soloist-hub/config.toml` | Optional: `listen`, `allowed_hosts`, `max_volume` (`--config` to change)   |
+| File                                    | Contents                                                                                      |
+| --------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `~/.local/share/soloist-hub/hub.db`     | History, token hashes and audit log (`--db` or `$XDG_DATA_HOME` to change)                    |
+| `~/.local/share/soloist-hub/tls/`       | Private CA and server certificate                                                             |
+| `~/.local/share/soloist-hub/webapi.key` | Encrypts the Spotify login in `hub.db`; created on first connect                              |
+| `~/.config/soloist-hub/config.toml`     | Optional: `listen`, `allowed_hosts`, `max_volume`, `spotify_client_id` (`--config` to change) |
 
 ## Dashboard
 
@@ -82,7 +84,7 @@ certificate:
 ./bin/soloist-hub serve                      # or restart the systemd unit
 
 # in another terminal: a login code, valid once within 5 minutes
-./bin/soloist-hub pair --name browser --scopes read,control,volume,admin
+./bin/soloist-hub pair --name browser --scopes read,control,volume,search,admin
 ```
 
 1. Import `~/.local/share/soloist-hub/tls/ca.crt` into your browser as a
@@ -100,11 +102,42 @@ then create a code under **Access** and scan the QR code.
 | History  | Every play, with search and a filter for skipped ones                                                    |
 | Device   | Connection, Soloist build and the days until it expires, raw state                                       |
 | Access   | Pairing codes, tokens, sessions and the audit log; needs `admin`, so only on this machine                |
-| Settings | Your scopes, the volume ceiling and log out                                                              |
+| Settings | Your scopes, the Spotify connection for search, the volume ceiling and log out                           |
 
 Controls your scopes don't cover are unavailable. Keys: `Space` plays or pauses,
 `←` `→` seek, `Shift` + `←` `→` skip, `↑` `↓` change the volume on the Stage, `S`
-shuffles and `R` repeats.
+shuffles and `R` repeats. `/` or `Ctrl` + `K` opens search and commands.
+
+## Search and text commands
+
+Commands like `next` or `volume 30` work right away. Soloist can't search, so
+`play <something>` uses Spotify's Web API, which needs an app of your own:
+
+1. Create an app in the [developer dashboard](https://developer.spotify.com/dashboard)
+   (free; its owner needs Spotify Premium). Choose **Web API**, and register this
+   redirect URI exactly: `https://127.0.0.1:8443/oauth/callback`
+2. Put its client ID in `~/.config/soloist-hub/config.toml` and restart the hub.
+   There is no client secret to store.
+
+   ```toml
+   spotify_client_id = "your 32-character client ID"
+   ```
+
+3. On the hub's machine, open the dashboard, go to **Settings** and choose
+   **Connect Spotify**. Your browser must trust the hub's CA for `127.0.0.1` too.
+
+The hub asks for no permissions on your account. Spotify ends every connection
+after 180 days; Settings shows the date, and connecting again takes one click.
+
+| Text                                                                       | Does                            |
+| -------------------------------------------------------------------------- | ------------------------------- |
+| `play <name>`, `play album\|artist\|playlist\|track\|show\|episode <name>` | Plays the best match            |
+| `queue <name>`                                                             | Queues a track                  |
+| `pause`, `resume`, `next`, `back`                                          | Transport                       |
+| `volume 30`, `volume up`, `volume down`                                    | Volume, within the usual limits |
+| `shuffle on\|off`, `repeat track\|context\|off`                            | Modes                           |
+| `what's playing`                                                           | Answers                         |
+| anything else                                                              | Searches                        |
 
 ## Using the API
 
@@ -124,6 +157,9 @@ hub https://localhost:8443/api/v1/state
 hub -N https://localhost:8443/api/v1/events  # live stream
 hub https://localhost:8443/api/v1/commands -H 'Content-Type: application/json' \
   -d '{"command":"set_volume","args":{"volume":40}}'
+hub https://localhost:8443/api/v1/intent -H 'Content-Type: application/json' \
+  -d '{"text":"next"}'
+hub 'https://localhost:8443/api/v1/search?q=kid+a&type=album'   # needs the search scope
 ```
 
 | Scope     | Allows                                                                                                                                           |
@@ -132,7 +168,7 @@ hub https://localhost:8443/api/v1/commands -H 'Content-Type: application/json' \
 | `control` | `play`, `pause`, `skip_next`, `skip_prev`, `seek`, `set_shuffle`, `set_repeat_context`, `set_repeat_track`, `add_to_queue`                       |
 | `volume`  | `set_volume`, up to the ceiling and at most 20 higher per call                                                                                   |
 | `admin`   | `activate`, `deactivate`, tokens, sessions, pairing codes, audit log; only from this machine. Admin tokens may also raise the volume in one step |
-| `search`  | Nothing yet                                                                                                                                      |
+| `search`  | Search Spotify; with `control`, also `play …` and `queue …` as text                                                                              |
 
 Scopes don't include each other, so give each client only what it needs. A
 command's reply says whether a state change confirmed it, because Soloist's own
@@ -158,6 +194,8 @@ Soloist ──frames──► upstream ──typed events──► bus ──►
 | `internal/logger`   | Turns the event stream into plays, and checkpoints the one in progress                        |
 | `internal/api`      | HTTPS gateway: checks, routes, command allowlist, SSE                                         |
 | `internal/auth`     | Tokens, sessions, pairing codes and certificates                                              |
+| `internal/intent`   | Fixed grammar that turns a line of text into a command                                        |
+| `internal/webapi`   | Spotify Web API: PKCE login, token refresh, search                                            |
 | `internal/store`    | SQLite (pure Go, WAL) with embedded, append-only migrations                                   |
 | `web`               | Svelte 5 dashboard, built by Vite and embedded with `go:embed`                                |
 
@@ -231,6 +269,8 @@ Beyond that:
   a key or token is redacted from logs.
 - **Browser:** a strict Content Security Policy allows no inline scripts and no
   third party except Spotify's cover images.
+- **Spotify login:** Authorization Code with PKCE and no scopes. The refresh
+  token is encrypted, and only the hub ever sees it.
 - **Commands:** client JSON is never forwarded. The hub checks each command
   against an allowlist and builds the Soloist frame itself.
 - **Exposure:** the gateway listens on loopback unless you configure otherwise,
@@ -243,18 +283,20 @@ Soloist's WebSocket directly. The threat model and accepted risks are in [`docs/
 
 ## Troubleshooting
 
-| Symptom                                              | Fix                                                                              |
-| ---------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `watch` stays on "reconnecting…"                     | Check that Soloist is running: `systemctl --user status soloist`                 |
-| `soloist` stopped with exit code 10                  | The build expired after 90 days; [install a new one](deploy/systemd/README.md)   |
-| `soloist` stopped with exit code 1                   | Bad arguments, or another instance is running: `journalctl --user -u soloist`    |
-| `another soloist-hub is already using this database` | `serve` is already running; stop it or use a different `--db`                    |
-| `gateway disabled: no TLS certificate` in the log    | Run `soloist-hub cert init`, then restart `serve`                                |
-| `Unknown host` (421)                                 | Add the name or IP you use to `allowed_hosts`, run `cert init` again and restart |
-| The browser says the connection isn't private        | Import `ca.crt` as a certificate authority ([Dashboard](#dashboard))             |
-| The dashboard answers "not found"                    | The binary was built without it: use `make build`, not `go build`                |
-| 403 on admin endpoints from another device           | Intended: `admin` only works on the host                                         |
-| `gofumpt missing` or `govulncheck missing`           | Run `make tools`                                                                 |
+| Symptom                                              | Fix                                                                               |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `watch` stays on "reconnecting…"                     | Check that Soloist is running: `systemctl --user status soloist`                  |
+| `soloist` stopped with exit code 10                  | The build expired after 90 days; [install a new one](deploy/systemd/README.md)    |
+| `soloist` stopped with exit code 1                   | Bad arguments, or another instance is running: `journalctl --user -u soloist`     |
+| `another soloist-hub is already using this database` | `serve` is already running; stop it or use a different `--db`                     |
+| `gateway disabled: no TLS certificate` in the log    | Run `soloist-hub cert init`, then restart `serve`                                 |
+| `Unknown host` (421)                                 | Add the name or IP you use to `allowed_hosts`, run `cert init` again and restart  |
+| The browser says the connection isn't private        | Import `ca.crt` as a certificate authority ([Dashboard](#dashboard))              |
+| The dashboard answers "not found"                    | The binary was built without it: use `make build`, not `go build`                 |
+| Spotify says `Invalid redirect URI`                  | Register `https://127.0.0.1:8443/oauth/callback` exactly, with your `listen` port |
+| Search "isn't connected"                             | **Settings → Connect Spotify**; needed again after 180 days                       |
+| 403 on admin endpoints from another device           | Intended: `admin` only works on the host                                          |
+| `gofumpt missing` or `govulncheck missing`           | Run `make tools`                                                                  |
 
 ## Development
 

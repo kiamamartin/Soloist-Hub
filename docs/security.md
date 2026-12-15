@@ -37,7 +37,7 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 | Browser → hub                                | XSS                                                                       | Svelte auto-escaping, strict CSP (`default-src 'self'; img-src 'self' https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`), no inline scripts, Trusted Types where supported                                                          |
 | Client → hub                                 | Elevation                                                                 | Scoped tokens; command allowlist; admin endpoints need `admin` scope (+ mTLS when not loopback)                                                                                                                                                                   |
 | Client → hub                                 | DoS / repudiation                                                         | Token-bucket rate limits per identity & command class; request size limits; audit log of every command, auth failure and admin action                                                                                                                             |
-| hub → Web API                                | Token theft                                                               | PKCE, `state` param, exact redirect URI, refresh token AES-GCM-encrypted at rest                                                                                                                                                                                  |
+| hub → Web API                                | Token theft                                                               | PKCE, single-use `state`, exact redirect URI, no scopes, refresh token AES-GCM-encrypted at rest, redirects not followed, redacted logs                                                                                                                           |
 | hub → disk                                   | Info disclosure                                                           | Files `0600`, dirs `0700`; secrets via `systemd-creds`; hub.db has no secrets except encrypted ones                                                                                                                                                               |
 | Internet → Soloist binary                    | Tampering (no signatures, upstream issue #31)                             | Download only from developer.spotify.com, record SHA-256 per version (TOFU log), malware scan, sandboxed unit                                                                                                                                                     |
 
@@ -62,6 +62,8 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 - The dashboard's own files need no credential, as they contain no data, and skip the Origin check so that links to the hub open. They have their own rate limit and are audited like other reads. Every API route keeps all checks.
 - Pairing links carry the code in the URL fragment, which browsers don't send to servers. The QR code contains only such a link, never a token.
 
+- `/oauth/callback` also needs no credential and skips the Origin check, because the browser arrives from spotify.com. Its `state` does that job (`architecture.md` §3.7). A callback without a valid one changes nothing and never redirects. Each attempt is audited with the name of the admin who started it.
+
 ### TLS certificates
 
 - `soloist-hub cert init` creates a private CA (ECDSA P-256, 10 years) and a server certificate (397 days) for loopback and the configured hosts. Running it again reissues only the server certificate.
@@ -75,18 +77,18 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 
 ### Rate limits (defaults)
 
-| Class                           | Limit                                                                                                              |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Auth attempts per IP            | 5 failures / min, then locked out 1 min, doubling to 1 h. Covers tokens and pairing codes; sessions are unaffected |
-| `control` commands per identity | 30 / min, burst 5                                                                                                  |
-| `set_volume`                    | 60 / min, burst 10 (sliders); max step **up** 20 per call unless `admin`. Turning down is never limited            |
-| `search` / `intent` (M5)        | 20 / min                                                                                                           |
-| `read` endpoints                | 240 / min, burst 60                                                                                                |
-| `admin` endpoints               | 30 / min, burst 10                                                                                                 |
-| Login per IP                    | 10 / min, burst 5                                                                                                  |
-| Unauthenticated per IP          | 60 / min, burst 20                                                                                                 |
-| Dashboard files per IP          | 600 / min, burst 120                                                                                               |
-| SSE connections per identity    | 4                                                                                                                  |
+| Class                            | Limit                                                                                                              |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Auth attempts per IP             | 5 failures / min, then locked out 1 min, doubling to 1 h. Covers tokens and pairing codes; sessions are unaffected |
+| `control` commands per identity  | 30 / min, burst 5                                                                                                  |
+| `set_volume`                     | 60 / min, burst 10 (sliders); max step **up** 20 per call unless `admin`. Turning down is never limited            |
+| `search`, and text that searches | 20 / min, burst 10; other text counts as the command it becomes                                                    |
+| `read` endpoints                 | 240 / min, burst 60                                                                                                |
+| `admin` endpoints                | 30 / min, burst 10                                                                                                 |
+| Login per IP                     | 10 / min, burst 5                                                                                                  |
+| Unauthenticated per IP           | 60 / min, burst 20                                                                                                 |
+| Dashboard files per IP           | 600 / min, burst 120                                                                                               |
+| SSE connections per identity     | 4                                                                                                                  |
 
 ### Safety rails
 
@@ -143,26 +145,27 @@ SystemCallArchitectures=native
 
 (User units support fewer sandbox options than system units; verify with `systemd-analyze --user security soloist`.)
 
-`soloist-hub.service` is stricter: `ProtectHome=tmpfs` with only the binary and the hub's data dir bound in (plus its config and the `soloist` binary, read-only; so no access to the Soloist API key), IPv4 sockets only, no capabilities and a syscall filter. Score on 2026-12-15: 1.6, against 8.0 for `soloist.service`. The gateway keeps that score.
+`soloist-hub.service` is stricter: `ProtectHome=tmpfs` with only the binary and the hub's data dir bound in (plus its config and the `soloist` binary, read-only; so no access to the Soloist API key), IPv4 sockets only, no capabilities and a syscall filter. Score on 2026-12-15: 1.6, against 8.0 for `soloist.service`. The gateway keeps that score. Search adds outgoing HTTPS to Spotify, which the sandbox already allowed.
 
 **Stronger option for shared machines:** run Soloist as a dedicated system user (`soloist`) via a system unit, so other local users' browsers/processes can still reach loopback but not its data dir; combine with `IPAddressDeny=any` + `IPAddressAllow=` only if you can enumerate Spotify endpoints (usually impractical) — otherwise accept R1.
 
 ## 7. Secrets handling
 
 - Soloist API key: `~/.config/soloist/soloist.env` (`0600`), or `systemd-creds encrypt` + `LoadCredentialEncrypted=` where supported. Never in shell history (`read -rs`), never in git, never in logs/issue reports.
-- Web API client secret: not needed (PKCE). Refresh token: encrypted in `kv`.
+- Web API client secret: not needed (PKCE). Refresh token: encrypted in `kv`, with the key in `webapi.key` (`0600`) beside the database. This protects a copy of the database, not a compromised user account. `data purge` doesn't touch it; **Settings → Disconnect** deletes it.
 - Hub signing/CA keys: `~/.local/share/soloist-hub/tls/` `0700`/`0600`.
 - `gitleaks` runs pre-commit and in CI.
 
 ## 8. Logging & privacy
 
-- Redact: `Authorization`, `Cookie`, `Set-Cookie`, `X-CSRF-Token`, `code`/`state` on `/oauth/*`, anything matching `spak_`/`shub_`.
+- Redact: `Authorization`, `Cookie`, `Set-Cookie`, `X-CSRF-Token`, OAuth `code`, `state`, verifiers and tokens, anything matching `spak_`/`shub_`.
 - Audit log is append-only from the app's perspective and kept for 90 days. Commands, logins and admin changes are always written. Refusals are written once a minute and reads once an hour per client and endpoint, so a flood can't fill the disk. Response bodies and credentials are never logged.
+- Searches go to Spotify. The hub doesn't store or audit the text, only which item was played or queued.
 - Listening history stays local; export/delete via `soloist-hub data export|purge`.
 
 ## 9. Supply chain
 
-See `dependencies_and_plugins.md`. Summary: minimal deps, lockfiles committed, `govulncheck` + `osv-scanner` + `gosec` + `semgrep` + `gitleaks` in CI (`trivy fs` still to be added), Bun installs with dependency install scripts blocked (empty `trustedDependencies`) and a frozen lockfile, GitHub Actions pinned by commit SHA and audited with `zizmor`, SBOM + signed releases.
+See `dependencies_and_plugins.md`. Summary: minimal deps, lockfiles committed, `govulncheck` + `osv-scanner` + `gosec` + `semgrep` + `gitleaks` in CI (`trivy fs` is run by hand at each milestone; last clean on 2026-12-15 with v0.77.0), Bun installs with dependency install scripts blocked (empty `trustedDependencies`) and a frozen lockfile, GitHub Actions pinned by commit SHA and audited with `zizmor`, SBOM + signed releases.
 
 ## 10. Residual risks (accepted, documented)
 
