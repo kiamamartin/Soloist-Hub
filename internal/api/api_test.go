@@ -26,6 +26,8 @@ import (
 	"soloist-hub/internal/state"
 	"soloist-hub/internal/store"
 	"soloist-hub/internal/upstream"
+	"soloist-hub/internal/webapi"
+	"soloist-hub/internal/webapi/fakespotify"
 )
 
 const allScopes = "read,control,volume,search,admin"
@@ -65,6 +67,7 @@ type env struct {
 	clock   *clock.Fake
 	soloist *fakeSoloist
 	auth    *auth.Service
+	spotify *fakespotify.Server
 }
 
 func newEnv(t *testing.T) *env {
@@ -80,8 +83,17 @@ func newEnv(t *testing.T) *env {
 	}
 	e.state = state.New(e.clock)
 	e.auth = auth.New(st, e.clock)
+	e.spotify = fakespotify.New(t)
+	search, err := webapi.New(t.Context(), webapi.Config{
+		ClientID: "client", RedirectURI: "https://127.0.0.1/oauth/callback", Vault: st, Clock: e.clock,
+		KeyFile: filepath.Join(t.TempDir(), "webapi.key"), AccountsURL: e.spotify.URL, APIURL: e.spotify.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.srv = New(Config{
-		Hosts: []string{"localhost", "127.0.0.1", "hub.local"}, MaxVolume: 80, Version: "test",
+		Spotify: search,
+		Hosts:   []string{"localhost", "127.0.0.1", "hub.local"}, MaxVolume: 80, Version: "test",
 		Store: st, State: e.state, Bus: e.bus, Soloist: e.soloist, Clock: e.clock,
 		Logger: slog.New(slog.DiscardHandler),
 		Dashboard: fstest.MapFS{
@@ -181,7 +193,7 @@ func (e *env) audited(action, result string) bool {
 
 func (rt route) request() (method, path string) {
 	method, path, _ = strings.Cut(rt.pattern, " ")
-	return method, strings.NewReplacer("{id}", "1", "{$}", "", "{file}", "app.js").Replace(path)
+	return method, strings.NewReplacer("{id}", "1", "{$}", "", "{file}", "app.js", "/search", "/search?q=x").Replace(path)
 }
 
 // Every protected endpoint must refuse missing credentials, wrong scopes and
@@ -247,10 +259,11 @@ func TestEveryRouteIsProtected(t *testing.T) {
 
 func TestReadsSucceedAndAreAudited(t *testing.T) {
 	e := newEnv(t)
+	e.connectSpotify()
 	secret := e.token(allScopes)
 	for _, rt := range routes {
 		method, path := rt.request()
-		if method != http.MethodGet || rt.action == "events" {
+		if method != http.MethodGet || rt.action == "events" || rt.action == "spotify.connect" {
 			continue
 		}
 		e.want(e.do(method, path, "", bearer(secret)), 200, "")
@@ -615,6 +628,8 @@ func TestBadParameters(t *testing.T) {
 	for _, path := range []string{
 		"/queue?limit=0", "/queue?limit=81", "/history?limit=x", "/history?before=-1", "/stats/top?by=genre",
 		"/stats/summary?days=0", "/admin/audit?limit=501",
+		"/search", "/search?q=%20", "/search?q=" + strings.Repeat("x", 201), "/search?q=x&limit=11",
+		"/search?q=x&type=user", "/search?q=x&type=track,track", "/search?q=x&type=track,",
 	} {
 		e.want(e.do("GET", "/api/v1"+path, "", secret), 400, "bad_request")
 	}

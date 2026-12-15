@@ -180,8 +180,18 @@ func (s *Server) postCommand(c *call) (any, error) {
 	if err := c.readJSON(&req); err != nil {
 		return nil, errors.Join(s.charge(c, classControl), err)
 	}
-	c.target = req.Command[:min(len(req.Command), 64)]
-	spec, ok := commands[req.Command]
+	result, err := s.runCommand(c, req.Command, req.Args)
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// runCommand checks name and args against the allowlist, the credential and
+// its limits, and then runs the command.
+func (s *Server) runCommand(c *call, name string, args json.RawMessage) (*commandResult, error) {
+	c.target = name[:min(len(name), 64)]
+	spec, ok := commands[name]
 	if !ok {
 		if err := s.charge(c, classControl); err != nil {
 			return nil, err
@@ -194,7 +204,7 @@ func (s *Server) postCommand(c *call) (any, error) {
 	if !c.id.Has(spec.scope) {
 		return nil, errForbidden
 	}
-	cmd, done, err := spec.build(req.Args)
+	cmd, done, err := spec.build(args)
 	if err != nil {
 		return nil, err
 	}
@@ -211,8 +221,10 @@ func (s *Server) postCommand(c *call) (any, error) {
 		return nil, err
 	}
 	c.status = http.StatusAccepted
-	return commandResult{Command: cmd.Name, Confirmed: by != "", ConfirmedBy: by}, nil
+	return &commandResult{Command: cmd.Name, Confirmed: by != "", ConfirmedBy: by}, nil
 }
+
+var errVolumeUnknown = fail(http.StatusServiceUnavailable, "volume_unknown", "The current volume isn't known yet.")
 
 // checkVolume enforces the ceiling for everyone, and the step limit for
 // everyone but admins. Turning it down is never limited.
@@ -225,7 +237,7 @@ func (s *Server) checkVolume(c *call, volume int) error {
 	}
 	pb := s.cfg.State.Snapshot().Playback
 	if pb == nil {
-		return fail(http.StatusServiceUnavailable, "volume_unknown", "The current volume isn't known yet.")
+		return errVolumeUnknown
 	}
 	if volume-pb.Volume > maxVolumeStep {
 		return fail(http.StatusForbidden, "volume_step", "Raise the volume by at most 20 at a time.")

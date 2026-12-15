@@ -35,6 +35,8 @@ func init() { // init, because the handlers refer to Server methods
 
 		// Scope and class depend on the command: see the allowlist.
 		{pattern: "POST /api/v1/commands", action: "command", handle: (*Server).postCommand},
+		{pattern: "POST /api/v1/intent", action: "intent", handle: (*Server).postIntent},
+		{pattern: "GET /api/v1/search", scope: auth.ScopeSearch, class: classSearch, action: "search", handle: (*Server).getSearch},
 
 		{pattern: "GET /api/v1/admin/tokens", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.tokens.list", handle: (*Server).getTokens},
 		{pattern: "POST /api/v1/admin/tokens", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.tokens.create", handle: (*Server).postToken},
@@ -44,9 +46,13 @@ func init() { // init, because the handlers refer to Server methods
 		{pattern: "DELETE /api/v1/admin/sessions/{id}", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.sessions.delete", handle: (*Server).deleteAdminSession},
 		{pattern: "GET /api/v1/admin/audit", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.audit.read", handle: (*Server).getAudit},
 
+		{pattern: "POST /api/v1/admin/spotify/login", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.spotify.login", handle: (*Server).postSpotifyLogin},
+		{pattern: "DELETE /api/v1/admin/spotify", scope: auth.ScopeAdmin, class: classAdmin, action: "admin.spotify.disconnect", handle: (*Server).deleteSpotify},
+		{pattern: "GET /oauth/callback", class: classLogin, public: true, linked: true, action: "spotify.connect", handle: (*Server).getSpotifyCallback},
+
 		// The dashboard's files hold no data, so they need no credentials.
-		{pattern: "GET /{$}", class: classStatic, public: true, static: true, action: "dashboard", handle: (*Server).getIndex},
-		{pattern: "GET /assets/{file}", class: classStatic, public: true, static: true, action: "dashboard", handle: (*Server).getAsset},
+		{pattern: "GET /{$}", class: classStatic, public: true, linked: true, action: "dashboard", handle: (*Server).getIndex},
+		{pattern: "GET /assets/{file}", class: classStatic, public: true, linked: true, action: "dashboard", handle: (*Server).getAsset},
 	}
 }
 
@@ -109,6 +115,8 @@ func (s *Server) getStatus(*call) (any, error) {
 			Frames: m.Frames, UnknownEvents: m.UnknownEvents, DecodeErrors: m.DecodeErrors,
 		},
 	}
+	sp := s.cfg.Spotify.Status()
+	dto.Search = searchStatusDTO{Configured: sp.Configured, Connected: sp.Connected, ReconnectBy: opt(sp.ReconnectBy)}
 	if b := s.build.Load(); b != nil {
 		dto.Soloist.Build = &buildDTO{Version: b.Version, BuiltAt: b.BuiltAt, ExpiresAt: b.ExpiresAt(), Level: b.Level(now)}
 	}

@@ -35,6 +35,7 @@ import (
 	"soloist-hub/internal/state"
 	"soloist-hub/internal/store"
 	"soloist-hub/internal/upstream"
+	"soloist-hub/internal/webapi"
 )
 
 const (
@@ -62,6 +63,7 @@ type Config struct {
 	Clock     clock.Clock
 	Logger    *slog.Logger
 	Dashboard fs.FS // the built web app, or nil
+	Spotify   *webapi.Client
 }
 
 // Server is the gateway.
@@ -77,8 +79,9 @@ type Server struct {
 	commandSlot chan struct{} // one command at a time, see execute
 	refresh     time.Duration // SSE snapshot interval
 
-	mu      sync.Mutex
-	streams map[int64]int // open SSE streams by token
+	mu           sync.Mutex
+	streams      map[int64]int // open SSE streams by token
+	spotifyLogin spotifyLogin  // the latest one started
 }
 
 // Rate-limit classes. Public, static and login are counted per IP, the rest per token.
@@ -90,6 +93,7 @@ const (
 	classControl = "control"
 	classVolume  = "volume"
 	classAdmin   = "admin"
+	classSearch  = "search"
 )
 
 // New returns a Server.
@@ -108,6 +112,7 @@ func New(cfg Config) *Server {
 			classControl: limit(30, 5),
 			classVolume:  limit(60, 10),
 			classAdmin:   limit(30, 10),
+			classSearch:  limit(20, 10),
 		},
 		started:     cfg.Clock.Now(),
 		commandSlot: make(chan struct{}, 1),
@@ -195,6 +200,7 @@ type call struct {
 	target  string        // for the audit log
 	args    any           // for the audit log; never credentials
 	audited bool
+	change  bool // always worth an audit entry, even for a GET
 	written bool // the handler wrote the response itself
 }
 
@@ -204,7 +210,7 @@ type route struct {
 	scope   string // "" = any valid credential, or checked per command
 	class   string // "" = charged by the handler
 	public  bool
-	static  bool   // a dashboard file: links from other sites may open it
+	linked  bool   // other sites may link to it, so there is no Origin check
 	action  string // audit name
 	handle  func(*Server, *call) (any, error)
 }
@@ -289,7 +295,7 @@ func (s *Server) dispatch(rt route, w http.ResponseWriter, r *http.Request) {
 
 // run applies the checks in order. docs/architecture.md §3.6 lists them.
 func (s *Server) run(rt route, c *call) (any, error) {
-	if err := checkOrigin(c.r); err != nil && !rt.static {
+	if err := checkOrigin(c.r); err != nil && !rt.linked {
 		return nil, err
 	}
 	if rt.public {
@@ -410,7 +416,7 @@ func (s *Server) record(rt route, c *call, err error) {
 		}
 	}
 	var every time.Duration
-	if safeMethod(c.r.Method) {
+	if safeMethod(c.r.Method) && !c.change {
 		every = time.Hour
 	}
 	if err != nil {
@@ -418,7 +424,7 @@ func (s *Server) record(rt route, c *call, err error) {
 		var known *apiError
 		if errors.As(err, &known) {
 			e.Result = known.code
-			if known.status < 500 {
+			if known.status < 500 && !c.change {
 				every = time.Minute
 			}
 		}

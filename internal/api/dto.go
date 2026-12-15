@@ -6,6 +6,7 @@ import (
 	"soloist-hub/internal/bus"
 	"soloist-hub/internal/state"
 	"soloist-hub/internal/store"
+	"soloist-hub/internal/webapi"
 )
 
 // The types below are the public JSON contract. They are separate from the
@@ -104,11 +105,31 @@ type soloistDTO struct {
 }
 
 type statusDTO struct {
-	Version      string     `json:"version"`
-	StartedAt    time.Time  `json:"started_at"`
-	ServerTimeMS int64      `json:"server_time_ms"`
-	MaxVolume    int        `json:"max_volume"`
-	Soloist      soloistDTO `json:"soloist"`
+	Version      string          `json:"version"`
+	StartedAt    time.Time       `json:"started_at"`
+	ServerTimeMS int64           `json:"server_time_ms"`
+	MaxVolume    int             `json:"max_volume"`
+	Soloist      soloistDTO      `json:"soloist"`
+	Search       searchStatusDTO `json:"search"`
+}
+
+// searchStatusDTO describes the hub's own Spotify login.
+type searchStatusDTO struct {
+	Configured  bool       `json:"configured"`
+	Connected   bool       `json:"connected"`
+	ReconnectBy *time.Time `json:"reconnect_by"`
+}
+
+type searchDTO struct {
+	Best  *trackDTO   `json:"best"`
+	Items []*trackDTO `json:"items"`
+}
+
+type intentDTO struct {
+	Action  string         `json:"action"`
+	Item    *trackDTO      `json:"item,omitempty"` // what was picked, or is playing
+	Command *commandResult `json:"command,omitempty"`
+	Results *searchDTO     `json:"results,omitempty"`
 }
 
 type playDTO struct {
@@ -258,13 +279,23 @@ func toPlayDTO(p store.Play) playDTO {
 	}
 }
 
-func toTokenDTO(t store.Token) tokenDTO {
-	opt := func(v time.Time) *time.Time {
-		if v.IsZero() {
-			return nil
-		}
-		return &v
+func toSearchDTO(r webapi.Results) *searchDTO {
+	out := &searchDTO{Best: toTrackDTO(r.Best), Items: make([]*trackDTO, 0, len(r.Items))}
+	for i := range r.Items {
+		out.Items = append(out.Items, toTrackDTO(&r.Items[i]))
 	}
+	return out
+}
+
+func opt(v time.Time) *time.Time {
+	if v.IsZero() {
+		return nil
+	}
+	v = v.UTC()
+	return &v
+}
+
+func toTokenDTO(t store.Token) tokenDTO {
 	return tokenDTO{
 		ID: t.ID, Name: t.Name, Scopes: t.Scopes, CreatedAt: t.CreatedAt.UTC(),
 		LastUsedAt: opt(t.LastUsedAt), ExpiresAt: opt(t.ExpiresAt), RevokedAt: opt(t.RevokedAt),

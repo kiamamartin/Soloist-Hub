@@ -27,6 +27,7 @@ import (
 	"soloist-hub/internal/state"
 	"soloist-hub/internal/store"
 	"soloist-hub/internal/upstream"
+	"soloist-hub/internal/webapi"
 	"soloist-hub/web"
 )
 
@@ -98,9 +99,16 @@ func runServe(args []string) error {
 	if err != nil {
 		return fmt.Errorf("serve: dashboard: %w", err)
 	}
+	spotify, err := webapi.New(ctx, webapi.Config{
+		ClientID: cfg.SpotifyClientID, RedirectURI: cfg.RedirectURI(), Vault: st, Clock: clock.Real{},
+		KeyFile: filepath.Join(filepath.Dir(*dbPath), "webapi.key"),
+	})
+	if err != nil {
+		log.Warn("search needs to be connected to Spotify again", "err", logx.RedactValue(err))
+	}
 	gateway := api.New(api.Config{
 		Hosts: cfg.Hosts(), MaxVolume: cfg.MaxVolume, Version: version,
-		Store: st, State: live, Bus: b, Soloist: client, Clock: clock.Real{}, Logger: log, Dashboard: dashboard,
+		Store: st, State: live, Bus: b, Soloist: client, Clock: clock.Real{}, Logger: log, Dashboard: dashboard, Spotify: spotify,
 	})
 	wg.Go(func() { housekeeping(ctx, st, gateway, *soloistBin, log) })
 	log.Info("gateway listening", "addr", cfg.Listen)

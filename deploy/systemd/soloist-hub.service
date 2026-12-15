@@ -27,7 +27,7 @@ UMask=0077
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=
-# IPv4 only: loopback to Soloist, and the gateway.
+# IPv4 only: loopback to Soloist, the gateway, and HTTPS to Spotify for search.
 RestrictAddressFamilies=AF_INET
 RestrictNamespaces=yes
 RestrictRealtime=yes
