@@ -1,29 +1,323 @@
-/* Design tokens — docs/ui.md §2. Colour values only in M0; components in M4. */
+/* Design tokens and element defaults. See docs/ui.md §2. */
 :root {
+  color-scheme: dark;
+
   --bg-0: #0b0b0c;
-  --bg-1: #121214;
-  --bg-2: #1c1c1f;
-  --bg-3: #2a2a2e;
+  --bg-1: #141416;
+  --bg-2: #1f1f22;
   --fg-0: #ffffff;
-  --fg-1: #b3b3b8;
-  --fg-2: #6e6e76;
+  --fg-1: #c4c4ca;
+  --fg-2: #a9a9b1;
   --accent: #1ed760;
   --spotlight: #f5c451;
   --warn: #ffb020;
-  --danger: #ff4d5e;
-  --info: #5aa9ff;
+  --danger: #ff7a86;
+  --info: #7dbbff;
+
+  /* Frosted panels over the backdrop */
+  --glass: rgb(255 255 255 / 0.06);
+  --glass-strong: rgb(255 255 255 / 0.12);
+  --chrome: rgb(24 24 27 / 0.72);
+  --hairline: rgb(255 255 255 / 0.1);
+  --blur: saturate(180%) blur(20px);
 
   --font-sans: "Figtree", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
-  --radius-card: 8px;
-  --radius-input: 4px;
+  --radius-art: 10px;
+  --radius-card: 18px;
+  --radius-input: 10px;
+  --radius-pill: 999px;
+
+  --gutter: 16px;
+  --sidebar: 220px;
+  --ease: cubic-bezier(0.215, 0.61, 0.355, 1);
 }
 
-html,
+@media (min-width: 1024px) {
+  :root {
+    --gutter: 32px;
+  }
+}
+
+/* Without translucency the panels become plain surfaces. */
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--bg-1);
+    --glass-strong: #33333a;
+    --chrome: var(--bg-1);
+    --hairline: rgb(255 255 255 / 0.4);
+    --blur: none;
+    --fg-1: #e4e4e8;
+    --fg-2: #d0d0d6;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  /* Not on body, which would cover the backdrop behind it */
+  background: var(--bg-0);
+}
+
 body {
   margin: 0;
-  background: var(--bg-0);
   color: var(--fg-0);
-  font-family: var(--font-sans);
+  font: 400 15px/1.4 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1 {
+  font: 700 32px/1.15 var(--font-sans);
+  letter-spacing: -0.02em;
+}
+h2 {
+  font: 700 20px/1.25 var(--font-sans);
+  letter-spacing: -0.01em;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--spotlight);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+input,
+select {
+  font: inherit;
+  color: var(--fg-0);
+  background: var(--glass-strong);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-input);
+  min-height: 44px;
+  padding: 0 12px;
+  width: 100%;
+}
+input::placeholder {
+  color: var(--fg-2);
+}
+input[type="checkbox"] {
+  width: 20px;
+  min-height: 20px;
+  accent-color: var(--accent);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.18);
+}
+.btn.primary {
+  background: var(--fg-0);
+  color: #000;
+}
+.btn.danger {
+  color: var(--danger);
+}
+.btn.small {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+@media (pointer: coarse) {
+  .btn.small {
+    min-height: 44px;
+  }
+}
+
+.icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  transition:
+    background 0.15s,
+    transform 0.15s var(--ease);
+}
+/* Touch screens would keep the highlight after a tap */
+@media (hover: hover) {
+  .icon:hover:not(:disabled) {
+    background: var(--glass-strong);
+  }
+}
+.icon:active:not(:disabled) {
+  transform: scale(0.9);
+}
+
+.card {
+  background: var(--glass);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  padding: 18px;
+}
+
+.page {
+  display: grid;
+  gap: 20px;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.muted {
+  color: var(--fg-1);
+}
+.faint {
+  color: var(--fg-2);
+  font-size: 13px;
+}
+.mono {
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+  color: var(--fg-0);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Segmented pill control: a fieldset of radio buttons */
+.segmented {
+  display: inline-flex;
+  margin: 0;
+  padding: 3px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--glass-strong);
+}
+.segmented label {
+  display: grid;
+  place-items: center;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--fg-1);
+  cursor: pointer;
+}
+.segmented input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+}
+.segmented label:has(:checked) {
+  background: var(--fg-0);
+  color: #000;
+}
+.segmented label:has(:focus-visible) {
+  outline: 2px solid var(--spotlight);
+  outline-offset: 2px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+table.data {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+table.data th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-2);
+  padding: 0 12px 8px 0;
+  white-space: nowrap;
+}
+table.data td {
+  padding: 10px 12px 10px 0;
+  border-top: 1px solid var(--hairline);
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

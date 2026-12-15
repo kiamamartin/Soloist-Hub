@@ -1,3 +1,5 @@
 dist/
 node_modules/
 bun.lock
+test-results/
+*.svg
