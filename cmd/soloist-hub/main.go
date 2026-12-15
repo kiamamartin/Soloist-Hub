@@ -1,18 +1,22 @@
 // Command soloist-hub is the only intended client of the local Soloist daemon.
 //
-// Subcommands land per milestone: stats/history/data (M2),
-// serve/token/pair/cert (M3), doctor (M6). See docs/milestones.md.
+// Further subcommands land per milestone: token/pair/cert (M3), doctor (M6).
+// See docs/milestones.md.
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
+
+	"soloist-hub/internal/clock"
 )
 
 var version = "0.0.0-dev"
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	if err := run(os.Args[1:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -32,6 +36,14 @@ func run(args []string) error {
 		return nil
 	case "watch":
 		return runWatch(args[1:])
+	case "serve":
+		return runServe(args[1:])
+	case "history":
+		return runHistory(os.Stdout, args[1:])
+	case "stats":
+		return runStats(os.Stdout, clock.Real{}, args[1:])
+	case "data":
+		return runData(os.Stdout, args[1:])
 	default:
 		usage()
 		return fmt.Errorf("unknown command %q", args[0])
@@ -44,9 +56,14 @@ func usage() {
 Usage:
   soloist-hub --version
   soloist-hub --help
-  soloist-hub watch [--ws 127.0.0.1:9090]
+  soloist-hub watch [--ws 127.0.0.1:9090]        live view of playback
+  soloist-hub serve [--ws 127.0.0.1:9090]        record listening history
+  soloist-hub history [--limit 20]               recent plays
+  soloist-hub stats top [--days 30] [--by track|artist] [--limit 10]
+  soloist-hub data export [--format csv|json]    all plays, to stdout
+  soloist-hub data purge --yes                   delete all history
 
-Subcommands serve, token, pair, cert, doctor, stats, history and data
-arrive in later milestones; see docs/milestones.md.
+serve, history, stats and data accept --db PATH
+(default ~/.local/share/soloist-hub/hub.db).
 `)
 }
