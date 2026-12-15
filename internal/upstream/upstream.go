@@ -192,12 +192,13 @@ func (c *Client) Run(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		wasUp := c.connections.Load() > 0
-		err := c.session(ctx)
+		connected, err := c.session(ctx)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if wasUp {
+		if connected {
+			// One down per up; failed dials neither repeat it nor reset backoff.
+			backoff = c.minBackoff
 			c.publish(ctx, bus.Event{Kind: bus.KindUpstreamDown, At: c.clock.Now()})
 		}
 		c.log.Warn("upstream disconnected; reconnecting", "err", logx.RedactValue(err), "retry_in", backoff)
@@ -214,12 +215,14 @@ func (c *Client) Run(ctx context.Context) error {
 	}
 }
 
-func (c *Client) session(ctx context.Context) error {
+// session runs one connection until it fails. connected reports whether the
+// dial succeeded, i.e. whether KindUpstreamUp was published.
+func (c *Client) session(ctx context.Context) (connected bool, err error) {
 	conn, _, err := websocket.Dial(ctx, c.url, &websocket.DialOptions{
 		OnPingReceived: func(ctx context.Context, _ []byte) bool { return true },
 	})
 	if err != nil {
-		return fmt.Errorf("upstream: dial %s: %w", c.url, err)
+		return false, fmt.Errorf("upstream: dial %s: %w", c.url, err)
 	}
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(c.readLimit)
@@ -236,7 +239,7 @@ func (c *Client) session(ctx context.Context) error {
 	for {
 		typ, data, err := conn.Read(sessCtx)
 		if err != nil {
-			return fmt.Errorf("upstream: read: %w", err)
+			return true, fmt.Errorf("upstream: read: %w", err)
 		}
 		if typ != websocket.MessageText {
 			continue

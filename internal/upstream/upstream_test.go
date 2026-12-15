@@ -3,6 +3,7 @@ package upstream
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"strings"
 	"sync"
@@ -201,6 +202,88 @@ func TestClientReconnectsAfterKillRestart10x(t *testing.T) {
 	waitFor(t, "down events", func() bool { return col.count(bus.KindUpstreamDown) >= 5 })
 	if got := srv.Connections(); got < 11 {
 		t.Fatalf("fake connections = %d, want >= 11", got)
+	}
+}
+
+// retryLog is a slog.Handler recording the retry_in of each reconnect.
+type retryLog struct {
+	mu    sync.Mutex
+	waits []time.Duration
+}
+
+func (h *retryLog) Enabled(context.Context, slog.Level) bool { return true }
+func (h *retryLog) WithAttrs([]slog.Attr) slog.Handler       { return h }
+func (h *retryLog) WithGroup(string) slog.Handler            { return h }
+
+func (h *retryLog) Handle(_ context.Context, r slog.Record) error {
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "retry_in" {
+			h.mu.Lock()
+			h.waits = append(h.waits, a.Value.Duration())
+			h.mu.Unlock()
+		}
+		return true
+	})
+	return nil
+}
+
+func (h *retryLog) snapshot() []time.Duration {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]time.Duration(nil), h.waits...)
+}
+
+// Each outage, including the first, must publish exactly one UpstreamDown
+// however many dials fail, and must start again from the minimum backoff.
+func TestClientOutageDownOnceAndBackoffReset(t *testing.T) {
+	const minBackoff = 10 * time.Millisecond
+	srv := fakesoloist.New(fixtureLines(t, "session.jsonl"))
+	if err := srv.Start("127.0.0.1:0"); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	b := bus.New()
+	defer b.Close()
+	sub := b.Subscribe(bus.SubscribeOptions{Buffer: 256})
+	col := &collector{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go col.drain(sub, ctx)
+
+	retries := &retryLog{}
+	client, err := New(Config{
+		URL: srv.URL(), Bus: b, Logger: slog.New(retries),
+		MinBackoff: minBackoff, MaxBackoff: time.Minute,
+		RandFloat: func() float64 { return 0 },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = client.Run(ctx) }()
+	waitFor(t, "initial playback", func() bool { return col.count(bus.KindPlaybackState) >= 1 })
+
+	for outage := 1; outage <= 3; outage++ {
+		before := len(retries.snapshot())
+		srv.Kill()
+		// One drop plus at least two failed dials.
+		waitFor(t, "failed redials", func() bool { return len(retries.snapshot()) >= before+3 })
+		waits := retries.snapshot()[before:]
+		for i, want := range []time.Duration{minBackoff, 2 * minBackoff, 4 * minBackoff} {
+			if waits[i] != want {
+				t.Fatalf("outage %d: waits = %v, want doubling from %v", outage, waits, minBackoff)
+			}
+		}
+		waitFor(t, "upstream_down", func() bool { return col.count(bus.KindUpstreamDown) >= outage })
+
+		playbacks := col.count(bus.KindPlaybackState)
+		if err := srv.Restart(); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "playback after restart", func() bool { return col.count(bus.KindPlaybackState) > playbacks })
+		if got := col.count(bus.KindUpstreamDown); got != outage {
+			t.Fatalf("after outage %d: UpstreamDown count = %d, want %d", outage, got, outage)
+		}
 	}
 }
 

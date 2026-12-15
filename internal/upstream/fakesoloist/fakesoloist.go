@@ -149,21 +149,24 @@ func (s *Server) Connections() int64 { return s.count.Load() }
 // crashed daemon. Restart brings it back on the same address.
 func (s *Server) Kill() {
 	s.mu.Lock()
-	conns := make([]*websocket.Conn, 0, len(s.conns))
-	for c := range s.conns {
-		conns = append(conns, c)
-	}
 	srv, ln := s.httpSrv, s.ln
 	s.httpSrv, s.ln = nil, nil
 	s.mu.Unlock()
-	for _, c := range conns {
-		_ = c.CloseNow()
-	}
+	// Stop listening first so a fast client can't reconnect mid-kill.
 	if ln != nil {
 		_ = ln.Close()
 	}
 	if srv != nil {
 		_ = srv.Close()
+	}
+	s.mu.Lock()
+	conns := make([]*websocket.Conn, 0, len(s.conns))
+	for c := range s.conns {
+		conns = append(conns, c)
+	}
+	s.mu.Unlock()
+	for _, c := range conns {
+		_ = c.CloseNow()
 	}
 }
 
