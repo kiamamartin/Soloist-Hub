@@ -8,6 +8,7 @@ import {
   setCSRF,
   whenUnauthorized,
   type Device,
+  type Intent,
   type Playback,
   type Queue,
   type Session,
@@ -227,9 +228,24 @@ export class Hub {
     }
   }
 
-  async #post(name: string, args?: Record<string, unknown>) {
-    const body = args ? { command: name, args } : { command: name };
-    const send = () => api.post<{ confirmed: boolean }>("/commands", body);
+  #post(name: string, args?: Record<string, unknown>) {
+    return this.#send<{ confirmed: boolean }>(
+      "/commands",
+      args ? { command: name, args } : { command: name },
+    );
+  }
+
+  /** Runs a line of text, after the commands already sent. */
+  ask(text: string): Promise<Intent> {
+    const result = this.#last.then(() =>
+      this.#send<Intent>("/intent", { text }),
+    );
+    this.#last = result.catch(() => {});
+    return result;
+  }
+
+  async #send<T>(path: string, body: unknown): Promise<T> {
+    const send = () => api.post<T>(path, body);
     try {
       return await send();
     } catch (err) {

@@ -12,6 +12,16 @@ window.addEventListener(
   true,
 );
 
+/** Ctrl+K anywhere, or / outside a text field */
+export function opensBar(e: KeyboardEvent): boolean {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey)
+    return e.key.toLowerCase() === "k";
+  const typing =
+    e.target instanceof HTMLElement &&
+    e.target.closest("input, select, textarea, dialog");
+  return e.key === "/" && !e.altKey && !typing;
+}
+
 /** Keyboard control, unless the key belongs to something focused. */
 export function shortcut(e: KeyboardEvent, hub: Hub, onStage: boolean) {
   if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;

@@ -181,6 +181,24 @@ describe("Hub", () => {
     vi.useRealTimers();
   });
 
+  it("keeps text in order with the commands before it", async () => {
+    const { hub, sent } = setup(["control"], (path) =>
+      path.endsWith("/intent")
+        ? [404, { error: { code: "no_match", message: "Nothing." } }]
+        : ok(),
+    );
+    const first = hub.next();
+    const asked = hub.ask("play nothing");
+    const last = hub.previous();
+    await expect(asked).rejects.toThrow("Nothing.");
+    await Promise.all([first, last]); // a failure doesn't block what follows
+    expect(sent).toEqual([
+      { command: "skip_next" },
+      { text: "play nothing" },
+      { command: "skip_prev" },
+    ]);
+  });
+
   it("says when Soloist didn't confirm", async () => {
     const { hub } = setup(["control"], () => [202, { confirmed: false }]);
     expect(await hub.command("pause")).toBe(false);

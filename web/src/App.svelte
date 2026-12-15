@@ -1,13 +1,15 @@
 <script lang="ts">
   import Backdrop from "./components/Backdrop.svelte";
+  import CommandBar from "./components/CommandBar.svelte";
   import Banner from "./components/Banner.svelte";
   import Nav from "./components/Nav.svelte";
   import PlayerPill from "./components/PlayerPill.svelte";
   import Toasts from "./components/Toasts.svelte";
+  import { bar } from "./lib/bar.svelte";
   import { creators } from "./lib/format";
   import { hub } from "./lib/hub.svelte";
   import { route, views } from "./lib/route.svelte";
-  import { shortcut } from "./lib/shortcuts";
+  import { opensBar, shortcut } from "./lib/shortcuts";
   import Access from "./views/Access.svelte";
   import Device from "./views/Device.svelte";
   import History from "./views/History.svelte";
@@ -45,7 +47,11 @@
 
 <svelte:window
   onkeydown={(e) => {
-    if (hub.session) shortcut(e, hub, view === "stage");
+    if (!hub.session) return;
+    if (opensBar(e)) {
+      e.preventDefault();
+      bar.open = true;
+    } else shortcut(e, hub, view === "stage");
   }}
 />
 
@@ -55,6 +61,7 @@
 {:else if hub.session}
   <Backdrop strong={view === "stage"} />
   <Nav />
+  <CommandBar />
   <main class:stage={view === "stage"} aria-label={views[view]}>
     {#if !hub.can("read")}
       <div class="page">

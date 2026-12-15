@@ -79,6 +79,23 @@ export interface Status {
     decode_errors: number;
     build: Build | null;
   };
+  /** The hub's own Spotify login, which it needs for search */
+  search: {
+    configured: boolean;
+    connected: boolean;
+    reconnect_by: string | null;
+  };
+}
+export interface SearchResults {
+  best: Track | null;
+  items: Track[];
+}
+/** What a line of text turned out to mean */
+export interface Intent {
+  action: string;
+  item?: Track;
+  command?: { command: string; confirmed: boolean };
+  results?: SearchResults;
 }
 export interface Play {
   track: Track;

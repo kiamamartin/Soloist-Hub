@@ -27,7 +27,9 @@ export const test = base.extend<{ clean: void }>({
       });
       page.on("request", (r) => {
         if (
-          !/^(https:\/\/localhost:18443|https:\/\/i\.scdn\.co)\//.test(r.url())
+          !/^https:\/\/(localhost:18443|127\.0\.0\.1:18443|i\.scdn\.co)\//.test(
+            r.url(),
+          )
         )
           problems.push(`third-party request: ${r.url()}`);
       });

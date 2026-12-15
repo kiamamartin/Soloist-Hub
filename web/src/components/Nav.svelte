@@ -4,10 +4,12 @@
   import History from "@lucide/svelte/icons/history";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import ListMusic from "@lucide/svelte/icons/list-music";
+  import Search from "@lucide/svelte/icons/search";
   import Settings from "@lucide/svelte/icons/settings";
   import Speaker from "@lucide/svelte/icons/speaker";
   import Theater from "@lucide/svelte/icons/theater";
   import type { Component } from "svelte";
+  import { bar } from "../lib/bar.svelte";
   import { hub } from "../lib/hub.svelte";
   import { route, views, type View } from "../lib/route.svelte";
   import LiveDot from "./LiveDot.svelte";
@@ -55,6 +57,9 @@
   <nav class="main" aria-label="Views">
     <div class="brand"><Mark /> soloist-hub</div>
     {#each main as item (item.view)}{@render link(item, "")}{/each}
+    <button onclick={() => (bar.open = true)} aria-keyshortcuts="/ Control+K">
+      <Search size={20} /><span>Search</span>
+    </button>
     {#each extra as item (item.view)}{@render link(item, "wide")}{/each}
     <a href="#/more" class="narrow" aria-current={inMore ? "page" : undefined}>
       <Ellipsis size={20} /><span>More</span>
@@ -64,14 +69,16 @@
 {/if}
 
 <style>
-  a {
+  a,
+  button {
     display: flex;
     align-items: center;
     gap: 12px;
     color: var(--fg-1);
     font-weight: 600;
   }
-  a:hover {
+  a:hover,
+  button:hover {
     text-decoration: none;
     color: var(--fg-0);
   }
@@ -91,7 +98,8 @@
     backdrop-filter: var(--blur);
     border-top: 1px solid var(--hairline);
   }
-  .main a {
+  .main a,
+  .main button {
     flex-direction: column;
     justify-content: center;
     gap: 3px;
@@ -131,6 +139,7 @@
       border-right: 1px solid var(--hairline);
     }
     .main a,
+    .main button,
     .main a.wide {
       display: flex;
       flex-direction: row;

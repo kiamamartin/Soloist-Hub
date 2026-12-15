@@ -20,7 +20,7 @@ export default async function setup() {
 
   writeFileSync(
     config,
-    'listen = "127.0.0.1:18443"\nallowed_hosts = ["hub.local"]\nmax_volume = 80\n',
+    'listen = "127.0.0.1:18443"\nallowed_hosts = ["hub.local"]\nmax_volume = 80\nspotify_client_id = "0123456789abcdef0123456789abcdef"\n',
   );
   cli("cert", "init", ...flags, "--config", config);
   const token = (name: string, scopes: string) => {
@@ -35,7 +35,7 @@ export default async function setup() {
     );
     return /shub_\S+/.exec(out)![0];
   };
-  const admin = token("e2e admin", "read,control,volume,admin");
+  const admin = token("e2e admin", "read,control,volume,search,admin");
   const guest = token("e2e guest", "read");
   const phone = token("e2e phone", "read,control,volume");
   seed(db);

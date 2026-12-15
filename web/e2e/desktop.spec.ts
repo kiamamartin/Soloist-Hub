@@ -106,6 +106,62 @@ test.describe("admin", () => {
     await expect(volume).toHaveValue("30");
   });
 
+  test("the command bar runs text", async ({ page }) => {
+    await page.goto("/");
+    const input = page.getByLabel("Search or type a command");
+    await expect(page.getByRole("button", { name: "Next" })).toBeEnabled();
+    await page.keyboard.press("/");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("");
+    await expectAccessible(page);
+    await input.fill("volume 25");
+    await input.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByLabel("Volume")).toHaveValue("25");
+
+    await page.keyboard.press("Control+k");
+    await input.fill("volume 95");
+    await input.press("Enter");
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByRole("status")).toContainText("ceiling");
+    // This hub isn't connected to Spotify, and says how to change that.
+    await input.fill("play something");
+    await input.press("Enter");
+    await expect(dialog.getByRole("status")).toContainText("isn't connected");
+    // Keys typed here aren't player shortcuts.
+    await input.fill("");
+    await input.pressSequentially("s r");
+    await expect(input).toHaveValue("s r");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test("connecting Spotify goes to Spotify and back", async ({ page }) => {
+    let authorize: URL | undefined;
+    await page.route("**/admin/spotify/login", async (route) => {
+      const response = await route.fetch();
+      authorize = new URL((await response.json()).url);
+      // Decline, without asking the real Spotify.
+      const state = authorize.searchParams.get("state");
+      await route.fulfill({
+        json: {
+          url: `https://127.0.0.1:18443/oauth/callback?error=access_denied&state=${state}`,
+        },
+      });
+    });
+    await page.goto("/#/settings");
+    await page.getByRole("button", { name: "Connect Spotify" }).click();
+    // Back on the host the session belongs to, so still logged in.
+    await expect(page.getByText("Spotify didn't connect")).toBeVisible();
+    await expect(page).toHaveURL("https://localhost:18443/#/settings");
+    expect(authorize!.origin + authorize!.pathname).toBe(
+      "https://accounts.spotify.com/authorize",
+    );
+    expect(authorize!.searchParams.get("redirect_uri")).toBe(
+      "https://127.0.0.1:18443/oauth/callback",
+    );
+  });
+
   test("queue shows more than the stream carries", async ({ page }) => {
     await page.goto("/#/queue");
     const next = page.getByRole("region", { name: "Up next" });
@@ -118,6 +174,50 @@ test.describe("admin", () => {
     });
     await page.waitForTimeout(1500);
     expect(fetches).toBe(0);
+  });
+
+  test("search results can be queued and played", async ({ page }) => {
+    // Only Spotify's part is invented; the Go tests cover that side.
+    const track = (type: string, name: string) => ({
+      uri: `spotify:${type}:${name.replaceAll(" ", "")}`,
+      entity_type: type,
+      name,
+      creators: [{ uri: "spotify:artist:x", name: "Found Artist" }],
+      covers: [{ url: "https://i.scdn.co/image/found-small", size: "small" }],
+      duration_ms: 200_000,
+      explicit: false,
+    });
+    await page.route("**/api/v1/intent", (route) =>
+      route.fulfill({
+        json: {
+          action: "search",
+          results: {
+            best: track("album", "Found Album"),
+            items: [track("track", "Ember"), track("album", "Found Album")],
+          },
+        },
+      }),
+    );
+    await page.goto("/");
+    await expect(page.getByRole("button", { name: "Next" })).toBeEnabled();
+    await page.getByRole("button", { name: "Search" }).click();
+    await page.getByLabel("Search or type a command").fill("found");
+    await page.keyboard.press("Enter");
+    const results = page.getByRole("list", { name: "Results" });
+    await expect(results.getByRole("listitem")).toHaveCount(2);
+    await expect(results.getByRole("listitem").first()).toContainText(
+      "Found Album",
+    );
+    await expectAccessible(page);
+    const sent = page.waitForRequest("**/api/v1/commands");
+    await page.getByRole("button", { name: "Add Ember to the queue" }).click();
+    expect((await sent).postDataJSON()).toEqual({
+      command: "add_to_queue",
+      args: { uri: "spotify:track:Ember" },
+    });
+    await expect(page.getByRole("dialog").getByRole("status")).toHaveText(
+      "Queued Ember",
+    );
   });
 
   test("stats add up and follow the period", async ({ page }) => {

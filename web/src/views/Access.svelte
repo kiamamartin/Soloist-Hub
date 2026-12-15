@@ -17,6 +17,7 @@
     read: "See playback, history and stats",
     control: "Play, pause, skip, seek, queue",
     volume: "Change the volume, up to the ceiling",
+    search: "Search Spotify from the hub",
     admin: "Manage access; only works on the hub's machine",
   };
 
