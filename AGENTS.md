@@ -28,6 +28,7 @@ make e2e          # Playwright: real hub binary against a fake Soloist
 make lint         # gofumpt check, go vet, staticcheck, golangci-lint, eslint, svelte-check, prettier
 make sec          # govulncheck, gosec, osv-scanner, semgrep, gitleaks, bun audit
 make deps-update  # see docs/dependencies_and_plugins.md
+make dist VERSION=… # reproducible release tarball in dist/
 make fake-soloist # start the fake Soloist WS for local work without Spotify
 ```
 

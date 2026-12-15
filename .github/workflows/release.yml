@@ -1,0 +1,89 @@
+# Builds, scans, signs and drafts a release when a v* tag is pushed. The draft
+# is published by hand. Verification steps for users are in the README.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  checks:
+    name: CI
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  # Runs the dependencies' build code, so it gets no write access or identity.
+  build:
+    name: Reproducible build, SBOM, scan
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # nothing an earlier run left behind ends up in a release
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+          no-cache: true
+      - name: Build twice, in different directories, and compare
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          cp -r . "$RUNNER_TEMP/again"
+          make dist VERSION="$version"
+          make -C "$RUNNER_TEMP/again" dist VERSION="$version" GOCACHE="$RUNNER_TEMP/gocache"
+          cmp dist/*.tar.gz "$RUNNER_TEMP"/again/dist/*.tar.gz
+      - name: SBOM and vulnerability scan
+        run: |
+          set -euo pipefail
+          scripts/install-release-tools.sh "$RUNNER_TEMP/tools" syft grype
+          PATH="$RUNNER_TEMP/tools:$PATH" make sbom VERSION="${GITHUB_REF_NAME#v}"
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum -- * > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    name: Sign and draft
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # keyless signing
+      attestations: write # SLSA provenance
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Sign with cosign
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum --check SHA256SUMS)
+          scripts/install-release-tools.sh "$RUNNER_TEMP/tools" cosign
+          for f in dist/*; do
+            "$RUNNER_TEMP/tools/cosign" sign-blob --yes --bundle "$f.sigstore.json" "$f"
+          done
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*.tar.gz
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes dist/*
