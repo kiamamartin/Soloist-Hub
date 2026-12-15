@@ -115,6 +115,12 @@ Exit criteria
 
 **Goal:** safe remote control.
 
+**Status:** Implemented 2026-12-15, not closed. Still to do: control playback
+from a phone, try a cross-site request from a real browser, and run `trivy fs`
+(not installed or in CI yet). Differences from the plan are recorded in
+`security.md`: `admin` works only on the host until client certificates arrive
+in M6, and quiet hours are not built.
+
 Deliverables
 
 - HTTPS server (TLS 1.3, self-signed CA from `cert init`), Host allowlist, security headers

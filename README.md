@@ -3,13 +3,17 @@
 [![CI](https://github.com/kiamamartin/Soloist-Hub/actions/workflows/ci.yml/badge.svg)](https://github.com/kiamamartin/Soloist-Hub/actions/workflows/ci.yml)
 
 A companion for a local [Spotify Soloist](https://developer.spotify.com/documentation/soloist)
-daemon. It is a single static Go binary that connects to Soloist's WebSocket and:
+daemon. Soloist's own WebSocket has no login, encryption or access control, so it
+must stay on loopback. soloist-hub is a single static Go binary that connects to
+it and:
 
-- shows what is playing, live in the terminal (`watch`)
-- records your listening history to a local SQLite database (`serve`)
-- lists, ranks, exports and deletes that history (`history`, `stats`, `data`)
+- serves an HTTPS API to see and control playback, with scoped tokens, rate
+  limits, a volume ceiling and an audit log
+- records your listening history to a local SQLite database, and lists, ranks,
+  exports and deletes it
+- shows what is playing, live in the terminal
 
-It doesn't control playback; use any Spotify app for that. Planned work is in
+There is no web dashboard yet. Planned work is in
 [`docs/milestones.md`](docs/milestones.md).
 
 ```
@@ -17,7 +21,7 @@ Spotify apps ──Spotify Connect──► soloist daemon ──► PipeWire �
                                         │
                                         │ ws://127.0.0.1:9090 (loopback only)
                                         ▼
-                                   soloist-hub ──► terminal
+curl, scripts ──HTTPS :8443──────► soloist-hub ──► terminal
                                         │
                                         ▼
                                  hub.db (SQLite)
@@ -47,46 +51,180 @@ No Soloist at hand? Run `make fake-soloist` in one terminal and
 
 | Command                                                   | What it does                                        |
 | --------------------------------------------------------- | --------------------------------------------------- |
+| `serve [--ws ADDR]`                                       | Record history and run the gateway until stopped    |
+| `cert init`                                               | Create or renew the gateway's TLS certificate       |
+| `token create --name NAME [--scopes read] [--days 0]`     | New API token, shown once; 0 days = never expires   |
+| `token list`, `token revoke ID`                           | Review and withdraw access                          |
+| `pair --name NAME [--scopes read]`                        | One-time login code, valid for 5 minutes            |
 | `watch [--ws ADDR]`                                       | Live view of track, progress, volume and queue      |
-| `serve [--ws ADDR]`                                       | Record listening history until stopped              |
 | `history [--limit 20]`                                    | Recent plays, newest first                          |
 | `stats top [--days 30] [--by track\|artist] [--limit 10]` | Most played tracks or artists                       |
 | `data export [--format csv\|json]`                        | Write the whole history to stdout                   |
 | `data purge --yes`                                        | Permanently delete the history (stop `serve` first) |
 
-History is only recorded while `serve` is running. It runs in the foreground,
+History is only recorded while `serve` is running. `serve` runs in the foreground,
 reconnects if Soloist restarts, and picks up an unfinished track when restarted.
 To run it in the background, install the
 [systemd unit](deploy/systemd/README.md#soloist-hubservice).
 
-A track counts as **played** after 30 seconds or half its length, whichever
-comes first. Changing track before that is a **skip**. The exact rules are in
-[`docs/architecture.md`](docs/architecture.md) §3.4.
+| File                                | Contents                                                                   |
+| ----------------------------------- | -------------------------------------------------------------------------- |
+| `~/.local/share/soloist-hub/hub.db` | History, token hashes and audit log (`--db` or `$XDG_DATA_HOME` to change) |
+| `~/.local/share/soloist-hub/tls/`   | Private CA and server certificate                                          |
+| `~/.config/soloist-hub/config.toml` | Optional: `listen`, `allowed_hosts`, `max_volume` (`--config` to change)   |
 
-The database is `~/.local/share/soloist-hub/hub.db`, or under `$XDG_DATA_HOME`
-if that is set. Use `--db PATH` with any command except `watch` to change it.
+## Using the API
+
+The gateway starts with `serve` once there is a certificate. Without one, `serve`
+only records history; it never falls back to plain HTTP.
+
+```bash
+./bin/soloist-hub cert init
+./bin/soloist-hub token create --name laptop --scopes read,control,volume
+./bin/soloist-hub serve                      # or restart the systemd unit
+
+# in another terminal
+read -rs TOKEN                               # paste the shub_… token
+hub() { curl --cacert ~/.local/share/soloist-hub/tls/ca.crt -H "Authorization: Bearer $TOKEN" "$@"; }
+
+hub https://localhost:8443/api/v1/state
+hub -N https://localhost:8443/api/v1/events  # live stream
+hub https://localhost:8443/api/v1/commands -H 'Content-Type: application/json' \
+  -d '{"command":"set_volume","args":{"volume":40}}'
+```
+
+| Scope     | Allows                                                                                                                                           |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `read`    | State, queue, live events, history, statistics, status                                                                                           |
+| `control` | `play`, `pause`, `skip_next`, `skip_prev`, `seek`, `set_shuffle`, `set_repeat_context`, `set_repeat_track`, `add_to_queue`                       |
+| `volume`  | `set_volume`, up to the ceiling and at most 20 higher per call                                                                                   |
+| `admin`   | `activate`, `deactivate`, tokens, sessions, pairing codes, audit log; only from this machine. Admin tokens may also raise the volume in one step |
+| `search`  | Nothing yet                                                                                                                                      |
+
+Scopes don't include each other, so give each client only what it needs. A
+command's reply says whether a state change confirmed it, because Soloist's own
+acknowledgement only means "received".
+
+All endpoints, parameters and reply formats: [`docs/architecture.md`](docs/architecture.md)
+§3.6. Reaching the hub from a phone: [`deploy/systemd/README.md`](deploy/systemd/README.md#reach-it-from-a-phone).
+
+## How it works
+
+```
+Soloist ──frames──► upstream ──typed events──► bus ──► state  ──► watch
+                        ▲                       ├────► logger ──► store (hub.db)
+                        │                       └────► api ◄──HTTPS── clients
+                        └──── allowlisted commands ─────┘
+```
+
+| Package             | Role                                                                                          |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| `internal/upstream` | The one WebSocket client: reconnects, decodes frames, patches granular events into a snapshot |
+| `internal/bus`      | Typed in-process pub/sub with a bounded buffer per subscriber                                 |
+| `internal/state`    | Latest snapshot, with the playback position interpolated to now                               |
+| `internal/logger`   | Turns the event stream into plays, and checkpoints the one in progress                        |
+| `internal/api`      | HTTPS gateway: checks, routes, command allowlist, SSE                                         |
+| `internal/auth`     | Tokens, sessions, pairing codes and certificates                                              |
+| `internal/store`    | SQLite (pure Go, WAL) with embedded, append-only migrations                                   |
+
+### Mirroring Soloist
+
+- **Snapshots and deltas.** Soloist sends a full `playback_state` only on
+  connect, on request and on broad changes. Everything else arrives as small
+  events (`track_changed`, `playback_changed`, `position_sync`,
+  `options_changed`, `device_changed`, …). The client folds each one into the
+  last snapshot, so every event on the bus carries the complete playback state.
+- **Reconnecting.** Retries back off from 250 ms to 30 s, plus up to 50 % jitter,
+  and start over after each successful connection. Cached state is never trusted
+  across a reconnect: the hub asks for `get_state` and `get_queue` again.
+- **Position.** Soloist reports an anchor rather than a ticking position, so the
+  hub computes `position_ms + (now − timestamp_ms) × speed`, clamped to the
+  track length. Nothing is polled.
+- **Limits.** Frames are capped at 1 MiB. Unknown event types are counted and
+  skipped, so a newer Soloist build doesn't break the hub.
+
+### Deciding what counts as a play
+
+| Outcome     | Rule                                                             |
+| ----------- | ---------------------------------------------------------------- |
+| `played`    | Heard for 30 s or half the track, whichever comes first          |
+| `completed` | Reached the last 5 s                                             |
+| `skipped`   | Another track started before either of those                     |
+| `partial`   | Neither, for example joined mid-track or moved to another device |
+| not logged  | Heard for less than 1 s                                          |
+
+Listened time is wall-clock time while this device is playing, corrected by the
+positions Soloist reports. Seeking adds nothing by itself, and no stretch can
+earn more than the rest of the track. After a dropped connection, a hub restart
+or system sleep, only what the new position proves was played is credited.
+
+The play in progress is saved on every change and every 30 s, so a restart
+continues the same row. `(track_uri, started_at)` is unique, which makes retried
+writes harmless, and a lock file stops a second `serve` from logging twice.
+
+Full rules and the database schema: [`docs/architecture.md`](docs/architecture.md)
+§3.4 and §3.5.
 
 ## Security
 
-Soloist's WebSocket has no authentication, so any local process can control it.
-soloist-hub does not change that today, but it adds no new exposure:
+Every request passes the same checks, in this order:
 
-- It refuses to connect to anything but a loopback address.
-- It opens no network port of its own.
-- History stays on your machine, in files only your user can read.
-- API keys and tokens are redacted from its logs.
+1. **Host allowlist**, against DNS rebinding
+2. **Origin and `Sec-Fetch-Site`**, against other websites
+3. **Credential**: a bearer token, or a session cookie (`Secure`, `HttpOnly`, `SameSite=Strict`)
+4. **CSRF token**, for changes made with a cookie
+5. **Rate limit** per token. Five failed logins in a minute lock out that address, for longer each time.
+6. **Scope**
+7. **Audit log**, for refusals too
 
-The threat model and accepted risks are in [`docs/security.md`](docs/security.md).
+Beyond that:
+
+- **Transport:** TLS 1.3 only, with a private CA that can only vouch for private
+  names and addresses.
+- **Secrets:** tokens are stored as SHA-256 hashes, and anything that looks like
+  a key or token is redacted from logs.
+- **Commands:** client JSON is never forwarded. The hub checks each command
+  against an allowlist and builds the Soloist frame itself.
+- **Exposure:** the gateway listens on loopback unless you configure otherwise,
+  and the hub refuses a Soloist address that isn't loopback.
+- **Sandbox:** the systemd unit hides your home directory, the Soloist API key
+  and the CA key from the hub.
+
+One gap remains by design: any program on this machine can still talk to
+Soloist's WebSocket directly. The threat model and accepted risks are in [`docs/security.md`](docs/security.md).
 
 ## Troubleshooting
 
-| Symptom                                              | Fix                                                                            |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `watch` stays on "reconnecting…"                     | Check that Soloist is running: `systemctl --user status soloist`               |
-| `soloist` stopped with exit code 10                  | The build expired after 90 days; [install a new one](deploy/systemd/README.md) |
-| `soloist` stopped with exit code 1                   | Bad arguments, or another instance is running: `journalctl --user -u soloist`  |
-| `another soloist-hub is already using this database` | `serve` is already running; stop it or use a different `--db`                  |
-| `gofumpt missing` or `govulncheck missing`           | Run `make tools`                                                               |
+| Symptom                                              | Fix                                                                              |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `watch` stays on "reconnecting…"                     | Check that Soloist is running: `systemctl --user status soloist`                 |
+| `soloist` stopped with exit code 10                  | The build expired after 90 days; [install a new one](deploy/systemd/README.md)   |
+| `soloist` stopped with exit code 1                   | Bad arguments, or another instance is running: `journalctl --user -u soloist`    |
+| `another soloist-hub is already using this database` | `serve` is already running; stop it or use a different `--db`                    |
+| `gateway disabled: no TLS certificate` in the log    | Run `soloist-hub cert init`, then restart `serve`                                |
+| `Unknown host` (421)                                 | Add the name or IP you use to `allowed_hosts`, run `cert init` again and restart |
+| 403 on admin endpoints from another device           | Intended: `admin` only works on the host                                         |
+| `gofumpt missing` or `govulncheck missing`           | Run `make tools`                                                                 |
+
+## Development
+
+```bash
+make tools           # pinned linters and scanners → ~/go/bin
+make lint test sec   # must pass before a change is done (sec also needs uv or pipx)
+make fake-soloist    # fake daemon on 127.0.0.1:19090, replaying recorded frames
+```
+
+- The shipped binary is static (`CGO_ENABLED=0`); only the race-enabled tests
+  need cgo.
+- Time comes from an injected clock (`internal/clock`), and the logger tests run
+  in `testing/synctest`, so hours of listening are simulated instantly.
+- Endpoints live in one table (`routes` in `internal/api/handlers.go`). The
+  tests walk it and check 401, 403, 429 and the audit entry for each, so a new
+  endpoint is covered as soon as it is listed.
+- The sessioniser (`internal/logger/session.go`) is pure: events in, plays out.
+  Add a row to its table test for any new edge case.
+- Frames in `internal/upstream/fixtures/` were recorded from a real daemon and
+  scrubbed of personal data.
 
 ## Contributing
 

@@ -31,7 +31,7 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 | -------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Browser page → Soloist WS (`127.0.0.1:9090`) | **Spoofing/Tampering** – any page can `new WebSocket('ws://127.0.0.1:…')` | Soloist cannot be fixed; mitigate: fixed port is _not_ a secret, so rely on (a) hub being the only documented client, (b) recommend running Soloist under a **separate user / network namespace** when on a shared machine (see §6), (c) note as residual risk R1 |
 | LAN → hub                                    | Spoofing                                                                  | TLS always; bearer tokens or session cookies; optional **mTLS** (required for `admin` scope over LAN)                                                                                                                                                             |
-| LAN → hub                                    | Tampering / info disclosure                                               | TLS 1.3 only, HSTS, no plaintext listener                                                                                                                                                                                                                         |
+| LAN → hub                                    | Tampering / info disclosure                                               | TLS 1.3 only, HSTS (except on `localhost`, where it would break other local servers), no plaintext listener                                                                                                                                                       |
 | Browser → hub                                | CSRF                                                                      | `SameSite=Strict` `HttpOnly` `Secure` cookies + double-submit CSRF token on unsafe methods + Origin/`Sec-Fetch-Site` check                                                                                                                                        |
 | Browser → hub                                | DNS rebinding                                                             | `Host` header allowlist (`127.0.0.1`, `localhost`, configured LAN names/IPs)                                                                                                                                                                                      |
 | Browser → hub                                | XSS                                                                       | Svelte auto-escaping, strict CSP (`default-src 'self'; img-src 'self' https://i.scdn.co; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'`), no inline scripts, Trusted Types where supported                                                          |
@@ -46,46 +46,55 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 ### Tokens
 
 - Format: `shub_` + 32 random bytes, base64url. Shown **once** at creation (`soloist-hub token create --name phone --scopes read,control`).
-- Stored as SHA-256 hash (high-entropy secret → fast hash is fine); compared in constant time.
+- Stored as SHA-256 hash (high-entropy secret → fast hash is fine) and looked up by that hash, so timing reveals nothing about the secret.
 - Fields: scopes, optional expiry, `last_used_at`, revocation.
 
 ### Scopes
 
-`read` · `control` · `volume` · `search` · `admin`. Default for new tokens: `read`.
+`read` · `control` · `volume` · `search` · `admin`. Default for new tokens: `read`. No scope implies another.
 
 ### Sessions (dashboard)
 
-- `POST /api/v1/session` with a token or a short-lived **pairing code** (6–8 chars, 5-minute TTL, single use, printed by `soloist-hub pair`).
+- `POST /api/v1/session` with a token or a short-lived **pairing code** (8 chars, 5-minute TTL, single use, printed by `soloist-hub pair`). Redeeming a code creates a token nobody holds the secret of, so a paired device is listed and revoked like any other.
 - Session cookie: `__Host-shub_session`, `Secure; HttpOnly; SameSite=Strict; Path=/`, 12 h idle / 7 d absolute.
-- CSRF: separate random token returned in JSON, sent as `X-CSRF-Token`, stored hashed.
+- CSRF: token returned in JSON, sent as `X-CSRF-Token`. It is an HMAC of the session secret, so a reloaded page can ask for it again and nothing extra is stored.
 
-### mTLS
+### TLS certificates
 
-- `soloist-hub cert init` creates a private CA (ECDSA P-256 or Ed25519, 0600 key).
+- `soloist-hub cert init` creates a private CA (ECDSA P-256, 10 years) and a server certificate (397 days) for loopback and the configured hosts. Running it again reissues only the server certificate.
+- The CA is name-constrained to private names and address ranges (plus the hosts configured when it was created), so a stolen CA key can't impersonate public sites to the devices that trust it.
+- The service can't read the CA key (`InaccessiblePaths=`).
+
+### mTLS (M6)
+
 - `soloist-hub cert issue --name pixel` → client cert + PKCS#12 for the phone; serial tracked and revocable.
-- Policy: `admin` scope over non-loopback requires a valid client cert.
+- Policy: `admin` scope over non-loopback requires a valid client cert. Until M6 provides them, `admin` only works from the host itself; a remote client's `admin` scope is ignored. Don't put a local reverse proxy in front of the hub: every client would look local.
 
 ### Rate limits (defaults)
 
-| Class                           | Limit                                                   |
-| ------------------------------- | ------------------------------------------------------- |
-| Auth attempts per IP            | 5 / min, exponential lockout                            |
-| `control` commands per identity | 30 / min, burst 5                                       |
-| `set_volume`                    | 60 / min (sliders), max step 20 per call unless `admin` |
-| `search` / `intent`             | 20 / min                                                |
-| SSE connections per identity    | 4                                                       |
+| Class                           | Limit                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| Auth attempts per IP            | 5 failures / min, then locked out 1 min, doubling to 1 h. Covers tokens and pairing codes; sessions are unaffected |
+| `control` commands per identity | 30 / min, burst 5                                                                                                  |
+| `set_volume`                    | 60 / min, burst 10 (sliders); max step **up** 20 per call unless `admin`. Turning down is never limited            |
+| `search` / `intent` (M5)        | 20 / min                                                                                                           |
+| `read` endpoints                | 240 / min, burst 60                                                                                                |
+| `admin` endpoints               | 30 / min, burst 10                                                                                                 |
+| Login per IP                    | 10 / min, burst 5                                                                                                  |
+| Unauthenticated per IP          | 60 / min, burst 20                                                                                                 |
+| SSE connections per identity    | 4                                                                                                                  |
 
 ### Safety rails
 
-- Volume ceiling configurable (e.g. `max_volume = 80`) enforced in the hub regardless of scope.
-- Quiet hours: optional window where `volume` is capped lower and only `owner` tokens can raise it.
+- Volume ceiling configurable (`max_volume`, default 80) enforced in the hub regardless of scope. It limits hub clients only: Spotify apps can still go higher.
+- Quiet hours (not built yet): optional window where `volume` is capped lower and only `owner` tokens can raise it.
 
 ## 5. Network exposure
 
 Default: **loopback only**. To use from a phone:
 
 1. Preferred: reach the host over **Tailscale/WireGuard**; bind the hub to the VPN interface.
-2. LAN: bind `0.0.0.0:8443`, open only in firewalld's `home`/`trusted` zone:
+2. LAN: bind `0.0.0.0:8443`, add the host's name or IP to `allowed_hosts`, and open the port only in firewalld's `home`/`trusted` zone:
    ```bash
    sudo firewall-cmd --zone=home --add-port=8443/tcp --permanent && sudo firewall-cmd --reload
    ```
@@ -130,7 +139,7 @@ SystemCallArchitectures=native
 
 (User units support fewer sandbox options than system units; verify with `systemd-analyze --user security soloist`.)
 
-`soloist-hub.service` is stricter: `ProtectHome=tmpfs` with only the binary and the hub's data dir bound in (so no access to the Soloist API key), IPv4 sockets only, no capabilities and a syscall filter. Score on 2026-12-15: 1.6, against 8.0 for `soloist.service`. The gateway (M3) must extend it deliberately, not drop it.
+`soloist-hub.service` is stricter: `ProtectHome=tmpfs` with only the binary and the hub's data dir bound in (plus its config and the `soloist` binary, read-only; so no access to the Soloist API key), IPv4 sockets only, no capabilities and a syscall filter. Score on 2026-12-15: 1.6, against 8.0 for `soloist.service`. The gateway keeps that score.
 
 **Stronger option for shared machines:** run Soloist as a dedicated system user (`soloist`) via a system unit, so other local users' browsers/processes can still reach loopback but not its data dir; combine with `IPAddressDeny=any` + `IPAddressAllow=` only if you can enumerate Spotify endpoints (usually impractical) — otherwise accept R1.
 
@@ -144,12 +153,12 @@ SystemCallArchitectures=native
 ## 8. Logging & privacy
 
 - Redact: `Authorization`, `Cookie`, `Set-Cookie`, `X-CSRF-Token`, `code`/`state` on `/oauth/*`, anything matching `spak_`/`shub_`.
-- Audit log is append-only from the app's perspective; rotate by size, keep 90 days by default.
+- Audit log is append-only from the app's perspective and kept for 90 days. Commands, logins and admin changes are always written. Refusals are written once a minute and reads once an hour per client and endpoint, so a flood can't fill the disk. Response bodies and credentials are never logged.
 - Listening history stays local; export/delete via `soloist-hub data export|purge`.
 
 ## 9. Supply chain
 
-See `dependencies_and_plugins.md`. Summary: minimal deps, lockfiles committed, `govulncheck` + `osv-scanner` + `gosec` + `semgrep` + `trivy fs` + `gitleaks` in CI, Bun installs with dependency install scripts blocked (empty `trustedDependencies`) and a frozen lockfile, GitHub Actions pinned by commit SHA and audited with `zizmor`, SBOM + signed releases.
+See `dependencies_and_plugins.md`. Summary: minimal deps, lockfiles committed, `govulncheck` + `osv-scanner` + `gosec` + `semgrep` + `gitleaks` in CI (`trivy fs` still to be added), Bun installs with dependency install scripts blocked (empty `trustedDependencies`) and a frozen lockfile, GitHub Actions pinned by commit SHA and audited with `zizmor`, SBOM + signed releases.
 
 ## 10. Residual risks (accepted, documented)
 

@@ -1,8 +1,8 @@
 # soloist-hub — user unit. Install steps: deploy/systemd/README.md.
-# Records listening history; it opens no network port until the gateway (M3).
+# Records listening history and serves the HTTPS gateway.
 
 [Unit]
-Description=soloist-hub listening history
+Description=soloist-hub listening history and gateway
 After=soloist.service
 Wants=soloist.service
 
@@ -12,11 +12,14 @@ ExecStart=%h/.local/bin/soloist-hub serve --ws 127.0.0.1:9090 --db %h/.local/sha
 Restart=on-failure
 RestartSec=5
 
-# The home directory is replaced by an empty one holding only the binary and
-# the hub's own data, so the hub can't read the Soloist API key or your files.
+# The home directory is replaced by an empty one holding only what is listed
+# here, so the hub can't read the Soloist API key or your files. The soloist
+# binary is there for `soloist --version` (build expiry).
 ProtectHome=tmpfs
-BindReadOnlyPaths=%h/.local/bin/soloist-hub
+BindReadOnlyPaths=%h/.local/bin/soloist-hub -%h/.local/bin/soloist -%h/.config/soloist-hub
 BindPaths=%h/.local/share/soloist-hub
+# Only `cert init` needs the CA key, and that runs outside this unit.
+InaccessiblePaths=-%h/.local/share/soloist-hub/tls/ca.key
 ProtectSystem=strict
 PrivateTmp=yes
 PrivateDevices=yes
@@ -24,7 +27,7 @@ UMask=0077
 
 NoNewPrivileges=yes
 CapabilityBoundingSet=
-# IPv4 loopback to Soloist is the only socket it needs.
+# IPv4 only: loopback to Soloist, and the gateway.
 RestrictAddressFamilies=AF_INET
 RestrictNamespaces=yes
 RestrictRealtime=yes

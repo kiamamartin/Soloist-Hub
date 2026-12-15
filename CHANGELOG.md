@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased — M3 Authenticated gateway
+
+- `serve` now also runs an HTTPS gateway on `127.0.0.1:8443`, once
+  `soloist-hub cert init` has created its certificate. TLS 1.3 only.
+- API for state, queue, live events (SSE), history, statistics, commands and
+  administration; see `docs/architecture.md` §3.6.
+- `token create|list|revoke` and `pair` for access, with the scopes `read`,
+  `control`, `volume`, `search` and `admin`.
+- Volume ceiling (default 80), rate limits, lockout and an audit log.
+- Optional `~/.config/soloist-hub/config.toml`.
+- `soloist-hub.service` gives the hub its config and TLS files, but not the CA key.
+- New dependency: `github.com/BurntSushi/toml` v1.6.0 (already listed in
+  `docs/dependencies_and_plugins.md` §2). `make sec` and CI now run Semgrep.
+
 ## Unreleased — M2 Listening logger
 
 - `soloist-hub serve` records listening history to

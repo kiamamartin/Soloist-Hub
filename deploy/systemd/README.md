@@ -1,7 +1,7 @@
 # systemd deployment
 
 User units: `soloist.service` runs the Spotify daemon, and
-`soloist-hub.service` records listening history from it.
+`soloist-hub.service` records listening history from it and serves the gateway.
 
 ## soloist.service (M0)
 
@@ -37,8 +37,8 @@ Exit code `10` means the Soloist build expired (90-day lifetime);
 ## soloist-hub.service
 
 Runs `soloist-hub serve`. The sandbox hides your home directory except for the
-binary and `~/.local/share/soloist-hub`, so the hub can't read the Soloist API
-key. It accepts no incoming connections.
+hub's own files and the `soloist` binary, so the hub can't read the Soloist API
+key. It logs history right away; the gateway starts once it has a certificate.
 
 ```bash
 # From the repository root. Stop any `serve` running in a terminal first.
@@ -53,8 +53,41 @@ systemctl --user status soloist-hub
 ~/.local/bin/soloist-hub history
 ```
 
-To update, repeat `make build` and the first `install`, then run
-`systemctl --user restart soloist-hub`.
+To update, repeat `make build` and the `install` lines, then run
+`systemctl --user daemon-reload && systemctl --user restart soloist-hub`.
+
+### Turn on the gateway
+
+```bash
+~/.local/bin/soloist-hub cert init
+systemctl --user restart soloist-hub
+curl --cacert ~/.local/share/soloist-hub/tls/ca.crt https://localhost:8443/api/v1/health
+```
+
+### Reach it from a phone
+
+The gateway is loopback-only until you change that. Read
+[`docs/security.md`](../../docs/security.md) §5 first; a VPN is the better way.
+
+1. Create `~/.config/soloist-hub/config.toml` with the address the phone will use:
+
+   ```toml
+   listen = "0.0.0.0:8443"
+   allowed_hosts = ["192.168.1.20"]   # this machine's LAN or VPN address
+   max_volume = 80
+   ```
+
+2. Run `soloist-hub cert init` again, so the certificate covers that address,
+   and restart the service.
+3. Open the port in a trusted firewalld zone only:
+
+   ```bash
+   sudo firewall-cmd --zone=home --add-port=8443/tcp --permanent && sudo firewall-cmd --reload
+   ```
+
+4. Copy `~/.local/share/soloist-hub/tls/ca.crt` to the phone and install it as a
+   CA certificate. Never copy a `.key` file.
+5. Create a token: `soloist-hub token create --name phone --scopes read,control`
 
 User units start when you log in and stop when you log out. To keep both
 running without a login session: `loginctl enable-linger`.

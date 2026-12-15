@@ -43,7 +43,7 @@ Trust boundaries (detailed in `security.md`):
 ```
 cmd/soloist-hub/            main, CLI subcommands (serve, token, cert, doctor, migrate)
 internal/
-  config/                   TOML config + env overrides, validation
+  config/                   TOML config, strict validation
   upstream/                 Soloist WS client: connect, reconnect, send, decode events
   bus/                      in-process pub/sub (typed events, bounded per-subscriber buffers)
   state/                    materialised "now" model: playback, queue, device, auth, position
@@ -88,7 +88,7 @@ docs/                       these documents
 
 Sessioniser turns the event stream into _plays_:
 
-| Rule               | Value (configurable)                                                                   |
+| Rule               | Value                                                                                  |
 | ------------------ | -------------------------------------------------------------------------------------- |
 | A play starts      | when a track is first heard playing on this device                                     |
 | Listened time      | sum of wall-clock while `speed > 0`, corrected by `position_sync`                      |
@@ -103,13 +103,13 @@ Sessioniser turns the event stream into _plays_:
 | Seek               | counted in `seeks`; the jump itself adds no listened time                              |
 | Source             | `context` / `queue` / `autoplay` from queue entry `source`; empty if never seen queued |
 
-The play in progress is saved to `kv` every 30 s and on every change, so restarting the hub resumes the same play instead of logging it twice. The thresholds are constants until `internal/config` lands in M3.
+The play in progress is saved to `kv` every 30 s and on every change, so restarting the hub resumes the same play instead of logging it twice. The thresholds are constants; nothing has needed them to be configurable.
 
 Also persists track metadata (name, creators, album, cover URLs, duration, explicit) once per URI.
 
 ### 3.5 Store (`internal/store`)
 
-SQLite (pure Go, `modernc.org/sqlite`), WAL mode, `foreign_keys=ON`, migrations embedded as SQL files and tracked in `user_version`. `tracks`, `plays` and `kv` exist today; the other tables arrive with M3 and M6.
+SQLite (pure Go, `modernc.org/sqlite`), WAL mode, `foreign_keys=ON`, migrations embedded as SQL files and tracked in `user_version`. `client_certs` arrives with M6.
 
 ```sql
 tracks      (uri PK, entity_type, name, album_uri, album_name, creators_json, cover_json,
@@ -117,7 +117,8 @@ tracks      (uri PK, entity_type, name, album_uri, album_name, creators_json, co
 plays       (id PK, track_uri FK, started_at, ended_at, listened_ms, counted BOOL, completed BOOL,
              skipped BOOL, seeks, source, context_uri, device_name, UNIQUE (track_uri, started_at))
 tokens      (id PK, name, hash UNIQUE, scopes, created_at, last_used_at, expires_at, revoked_at)
-sessions    (id PK, token_id FK, hash UNIQUE, csrf_hash, created_at, expires_at, ua, ip)
+sessions    (id PK, token_id FK, hash UNIQUE, created_at, last_seen_at, expires_at, ua, ip)
+pairing_codes(hash PK, name, scopes, expires_at)
 audit_log   (id PK, at, actor, actor_kind, action, target, args_json, result, ip)
 client_certs(serial PK, name, fingerprint, not_after, revoked_at)
 kv          (key PK, value)   -- open play; later web_api refresh token (encrypted), build expiry
@@ -127,20 +128,36 @@ kv          (key PK, value)   -- open play; later web_api refresh token (encrypt
 
 Default bind `127.0.0.1:8443` (TLS). LAN exposure is opt-in (`listen = "0.0.0.0:8443"`), see `security.md`.
 
-| Method | Path                      | Scope       | Purpose                                       |
-| ------ | ------------------------- | ----------- | --------------------------------------------- |
-| GET    | `/api/v1/health`          | none        | liveness only (no details)                    |
-| GET    | `/api/v1/status`          | `read`      | hub + upstream + Soloist build expiry         |
-| GET    | `/api/v1/state`           | `read`      | current snapshot                              |
-| GET    | `/api/v1/queue?limit=`    | `read`      | queue (≤ 80)                                  |
-| GET    | `/api/v1/events`          | `read`      | **SSE** stream (snapshot first, then deltas)  |
-| POST   | `/api/v1/commands`        | per command | `{ "command": "skip_next", "args": {…} }`     |
-| GET    | `/api/v1/history`         | `read`      | paged plays                                   |
-| GET    | `/api/v1/stats/*`         | `read`      | top tracks/artists, hours, skip rate, heatmap |
-| GET    | `/api/v1/search?q=&type=` | `search`    | Web API search proxy                          |
-| POST   | `/api/v1/intent`          | `control`   | `{ "text": "play lofi beats" }`               |
-| POST   | `/api/v1/session`         | —           | exchange token/pairing code → session cookie  |
-| *      | `/api/v1/admin/*`         | `admin`     | tokens, certs, audit read                     |
+| Method | Path                                 | Scope       | Rate class | Purpose                                                                   |
+| ------ | ------------------------------------ | ----------- | ---------- | ------------------------------------------------------------------------- |
+| GET    | `/api/v1/health`                     | none        | public     | liveness only (no details)                                                |
+| POST   | `/api/v1/session`                    | none        | login      | `{"credential": …}` (token or pairing code) → session cookie + CSRF token |
+| GET    | `/api/v1/session`                    | any         | read       | own name, scopes and CSRF token                                           |
+| DELETE | `/api/v1/session`                    | any         | read       | log out                                                                   |
+| GET    | `/api/v1/status`                     | `read`      | read       | hub, upstream counters, Soloist build expiry                              |
+| GET    | `/api/v1/state`                      | `read`      | read       | current snapshot                                                          |
+| GET    | `/api/v1/queue?limit=`               | `read`      | read       | queue (≤ 80)                                                              |
+| GET    | `/api/v1/events`                     | `read`      | read       | **SSE** stream                                                            |
+| GET    | `/api/v1/history?limit=&before=`     | `read`      | read       | plays, newest first; `next_before` is the cursor                          |
+| GET    | `/api/v1/stats/summary?days=`        | `read`      | read       | plays, skips, skip rate, listened time                                    |
+| GET    | `/api/v1/stats/top?by=&days=&limit=` | `read`      | read       | top `track`s or `artist`s                                                 |
+| GET    | `/api/v1/stats/heatmap?days=`        | `read`      | read       | listened ms by weekday (Sunday first) and hour                            |
+| POST   | `/api/v1/commands`                   | per command | by command | `{"command": "skip_next", "args": {…}}`                                   |
+| GET    | `/api/v1/admin/tokens`               | `admin`     | admin      | list tokens (never secrets)                                               |
+| POST   | `/api/v1/admin/tokens`               | `admin`     | admin      | create a token; the secret is returned once                               |
+| DELETE | `/api/v1/admin/tokens/{id}`          | `admin`     | admin      | revoke a token and its sessions                                           |
+| POST   | `/api/v1/admin/pairing-codes`        | `admin`     | admin      | create a pairing code                                                     |
+| GET    | `/api/v1/admin/sessions`             | `admin`     | admin      | list sessions                                                             |
+| DELETE | `/api/v1/admin/sessions/{id}`        | `admin`     | admin      | end a session                                                             |
+| GET    | `/api/v1/admin/audit?limit=&before=` | `admin`     | admin      | audit log, newest first                                                   |
+| GET    | `/api/v1/search?q=&type=`            | `search`    | —          | _M5:_ Web API search proxy                                                |
+| POST   | `/api/v1/intent`                     | `control`   | —          | _M5:_ `{"text": "play lofi beats"}`                                       |
+
+Errors are `{"error": {"code", "message"}}` with a stable `code`; 429 carries `Retry-After`. Every response has an `X-Request-Id`.
+
+**Commands** answer 202 with `confirmed` and `confirmed_by`. The hub runs one command at a time and waits up to 3 s for the state event that proves it worked; `confirmed: false` means dispatched but unproven. 502 means Soloist refused it, 503 that Soloist isn't connected (commands are never queued for later).
+
+**SSE** sends a `snapshot` first, then `playback`, `queue`, `volume`, `device` and `connection` events. The snapshot is repeated every 20 s, which is also when the credential is checked again, so revoking a token closes its streams. Clients that fall behind are disconnected and start over.
 
 **Command allowlist & scopes**
 
@@ -151,7 +168,7 @@ Default bind `127.0.0.1:8443` (TLS). LAN exposure is opt-in (`listen = "0.0.0.0:
 | `activate`, `deactivate`                                                                                                   | `admin`                                                           |
 | anything else                                                                                                              | rejected 400, audited                                             |
 
-**Middleware chain (order matters):** request id → real-IP (trusted proxies only) → TLS/mTLS identity → authn (bearer or session cookie) → CSRF (cookie sessions, unsafe methods) → Origin check (SSE + unsafe methods) → rate limit → scope check → handler → audit.
+**Checks (order matters):** security headers and request id → `Host` allowlist → route → `Origin`/`Sec-Fetch-Site` → authentication (bearer or session cookie) → CSRF (cookie sessions, unsafe methods) → rate limit → scope → handler → audit. The client IP is the TCP peer; forwarding headers are ignored. `routes` in `internal/api/handlers.go` is the single list of endpoints, and the tests walk it, so a new endpoint can't skip these checks.
 
 Why **SSE** for the dashboard instead of WebSocket: one-way fits the event stream, works over plain HTTP/2, reconnects automatically, and is authenticated by the same `HttpOnly` session cookie. Commands go over normal `POST` with CSRF tokens.
 
@@ -170,9 +187,9 @@ Deterministic grammar first (no LLM required):
 
 ### 3.9 Health (`internal/health`)
 
-- Soloist reachable (upstream connected), pid file present.
+- `/api/v1/status` reports whether Soloist is connected and the installed build.
 - Build expiry = build timestamp from `soloist --version` + 90 days → warning at 14 days, critical at 3, `expired` when the service exits with code 10.
-- Optionally read `systemctl --user show soloist -p ExecMainStatus`.
+- The build is read at start and every 6 hours; alerts follow in M6.
 
 ### 3.10 Dashboard (`web/`)
 
@@ -198,6 +215,15 @@ POST /intent ─► parse(play, "lofi beats") ─► webapi.Search ─► pick t
 ## 5. Deployment
 
 - Two **systemd user units** (`deploy/systemd/`): `soloist.service` (runs Soloist with `--ws 127.0.0.1:9090`) and `soloist-hub.service` (`After=`/`Wants=` soloist).
+- Configuration (all optional; unknown keys are errors):
+
+  | Key             | Default          | Meaning                                                           |
+  | --------------- | ---------------- | ----------------------------------------------------------------- |
+  | `listen`        | `127.0.0.1:8443` | gateway address, as IP:PORT                                       |
+  | `allowed_hosts` | `[]`             | extra host names or IPs clients use; also go into the certificate |
+  | `max_volume`    | `80`             | ceiling for `set_volume`, whatever the scope                      |
+
+- Without a certificate (`soloist-hub cert init`), `serve` runs the logger only. There is no plaintext mode.
 - Paths: config `~/.config/soloist-hub/config.toml`, data `~/.local/share/soloist-hub/` (hub.db, tls/), secrets via `systemd-creds` where available.
 - Targets: Fedora x86_64 now; aarch64 (Pi 4/5, Debian trixie+, glibc ≥ 2.38 for Soloist) later — the hub is a static, cgo-free Go binary so cross-compiling is trivial.
 

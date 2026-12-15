@@ -32,19 +32,18 @@ Bun is the package manager and script runner for `web/`. Node LTS stays installe
 | ---------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------ |
 | `github.com/coder/websocket` | Soloist upstream client (and nothing else) | Maintained successor of nhooyr/websocket, minimal idiomatic API, context-aware |
 | `modernc.org/sqlite`         | listening history DB                       | cgo-free → static binary, easy Pi cross-compile                                |
-| `golang.org/x/time/rate`     | token-bucket rate limiting                 | Go team maintained                                                             |
 | `golang.org/x/oauth2`        | Web API PKCE flow                          | Go team maintained, PKCE helpers built in                                      |
 | `github.com/BurntSushi/toml` | config file                                | stable, tiny                                                                   |
 
 **Standard library covers the rest on purpose:** `net/http` (method+path routing), `crypto/tls` (TLS 1.3, mTLS), `crypto/x509` (private CA), `crypto/aes`+`cipher` (GCM for secrets at rest), `crypto/subtle`, `log/slog`, `embed`, `encoding/json`, `testing/synctest`.
 
-Rejected: web frameworks (gin/echo/fiber — unnecessary surface), ORMs, gorilla/websocket (fine, but one WS lib is enough), JWT libraries (opaque tokens are simpler and revocable).
+Rejected: `golang.org/x/time/rate` (a keyed token bucket on our injected clock is 30 lines), web frameworks (gin/echo/fiber — unnecessary surface), ORMs, gorilla/websocket (fine, but one WS lib is enough), JWT libraries (opaque tokens are simpler and revocable).
 
 Install:
 
 ```bash
 go get github.com/coder/websocket@latest modernc.org/sqlite@latest \
-       golang.org/x/time@latest golang.org/x/oauth2@latest github.com/BurntSushi/toml@latest
+       golang.org/x/oauth2@latest github.com/BurntSushi/toml@latest
 go mod tidy && go mod verify
 ```
 
@@ -119,7 +118,8 @@ go install github.com/securego/gosec/v2/cmd/gosec@latest
 go install honnef.co/go/tools/cmd/staticcheck@latest
 go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
 go install mvdan.cc/gofumpt@latest
-pipx install semgrep zizmor
+pipx install zizmor
+# semgrep is not installed: `make sec` runs the version pinned in tools/versions.env through uv or pipx
 bun add -g @socketsecurity/cli
 # golangci-lint, trivy, syft, grype, cosign: install from their official GitHub releases
 # and verify checksums/signatures (cosign verify-blob) before putting them on PATH.
