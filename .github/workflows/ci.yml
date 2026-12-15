@@ -80,7 +80,7 @@ jobs:
         run: bun audit --audit-level=high
 
   secrets:
-    name: gitleaks + osv-scanner
+    name: gitleaks + osv-scanner + semgrep
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -102,3 +102,5 @@ jobs:
         run: gitleaks detect --no-banner --redact --source .
       - name: osv-scanner
         run: osv-scanner scan source --config osv-scanner.toml -r .
+      - name: semgrep
+        run: scripts/semgrep.sh

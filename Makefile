@@ -54,8 +54,8 @@ lint:
 	$(BUN) run --cwd web check
 	$(BUN) run --cwd web check:repo
 
-## sec: govulncheck, gosec, osv-scanner, gitleaks, bun audit
-## (semgrep/trivy arrive with the M3 security suite; Socket via GitHub app)
+## sec: govulncheck, gosec, osv-scanner, semgrep, gitleaks, bun audit
+## (semgrep runs through uv or pipx; trivy is not wired up yet; Socket via GitHub app)
 sec:
 	@test -n "$$(command -v govulncheck)" || { echo "govulncheck missing — run: make tools"; exit 1; }
 	@# govulncheck shells out to the `go` on PATH; put the toolchain-selected
@@ -63,6 +63,7 @@ sec:
 	PATH="$$($(GO) env GOROOT)/bin:$$PATH" govulncheck ./...
 	gosec ./...
 	osv-scanner scan source --config osv-scanner.toml -r .
+	scripts/semgrep.sh
 	gitleaks detect --no-banner --redact
 	$(BUN) audit --cwd web --audit-level=high
 

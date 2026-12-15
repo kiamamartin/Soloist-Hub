@@ -26,7 +26,7 @@ make build        # web build + go build → ./bin/soloist-hub
 make test         # go test -race ./... && (cd web && bun run test)
 make e2e          # Playwright against a fake Soloist
 make lint         # gofumpt check, go vet, staticcheck, golangci-lint, eslint, svelte-check, prettier
-make sec          # govulncheck, gosec, osv-scanner, semgrep, trivy fs, gitleaks, bun audit
+make sec          # govulncheck, gosec, osv-scanner, semgrep, gitleaks, bun audit
 make deps-update  # see docs/dependencies_and_plugins.md
 make fake-soloist # start the fake Soloist WS for local work without Spotify
 ```
