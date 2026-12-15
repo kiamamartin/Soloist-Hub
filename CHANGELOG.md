@@ -9,6 +9,7 @@
 - Releases are reproducible, scanned, signed with cosign, and come with SBOMs,
   SLSA provenance and the licences of everything inside.
 - `verify-soloist.sh --install` also logs the installed binary's hash.
+- Licensed under MIT.
 - `cert issue` needs `openssl`. No new Go or web dependencies.
 
 ## Unreleased — M5 Search and text commands

@@ -396,6 +396,7 @@ notes in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## Licence
 
-No licence has been added yet, so all rights are reserved. Spotify and Soloist
-are trademarks of Spotify AB. This project is not affiliated with or endorsed
-by Spotify.
+[MIT](LICENSE). Releases include the licences of the software they contain, in
+`THIRD_PARTY_LICENSES.txt`. Soloist is Spotify's own and is not covered or
+included. Spotify and Soloist are trademarks of Spotify AB. This project is not
+affiliated with or endorsed by Spotify.

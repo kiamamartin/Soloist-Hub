@@ -28,7 +28,7 @@ dist: export GOAMD64 := v1
 dist: build
 	rm -rf dist
 	mkdir -p dist/$(DIST)/deploy dist/$(DIST)/scripts
-	cp $(BIN) README.md CHANGELOG.md dist/$(DIST)
+	cp $(BIN) LICENSE README.md CHANGELOG.md dist/$(DIST)
 	cp -r deploy/systemd dist/$(DIST)/deploy
 	cp scripts/verify-soloist.sh dist/$(DIST)/scripts
 	$(BUN) scripts/notices.mjs > dist/$(DIST)/THIRD_PARTY_LICENSES.txt

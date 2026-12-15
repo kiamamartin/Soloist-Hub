@@ -191,8 +191,8 @@ Exit criteria
 
 ## M6 — Hardening & release (≈ 1 week)
 
-**Status:** Implemented 2026-12-15, not closed. Still to do: choose a licence,
-push, tag `v1.0.0`, verify the published files with `cosign verify-blob`, and
+**Status:** Implemented 2026-12-15, not closed. Still to do: push,
+tag `v1.0.0`, verify the published files with `cosign verify-blob`, and
 time an install on a fresh machine. The release workflow has only been tried in
 parts: the reproducible build, SBOMs and scan locally; signing needs GitHub.
 Not done: the blog/LinkedIn write-up. Differences from the plan: certificates
