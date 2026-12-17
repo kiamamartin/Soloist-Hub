@@ -235,6 +235,7 @@ POST /intent ─► parse(play, "lofi beats") ─► scopes search + control ─
 ## 5. Deployment
 
 - Two **systemd user units** (`deploy/systemd/`): `soloist.service` (runs Soloist with `--ws 127.0.0.1:9090`) and `soloist-hub.service` (`After=`/`Wants=` soloist).
+- Or the hub in **Docker** (`Dockerfile`, `compose.yaml`, `deploy/docker/`), built locally. It shares the host's network, because Soloist stays on loopback and because the hub tells local clients from remote ones by address. Soloist itself is never in an image.
 - Configuration (all optional; unknown keys are errors):
 
   | Key                 | Default          | Meaning                                                               |

@@ -68,7 +68,7 @@ touches `auth/`, `api/`, `upstream/`, `webapi/` or deployment files must be chec
 
 - `soloist-hub cert init` creates a private CA (ECDSA P-256, 10 years) and a server certificate (397 days) for loopback and the configured hosts. Running it again reissues only the server certificate.
 - The CA is name-constrained to private names and address ranges (plus the hosts configured when it was created), so a stolen CA key can't impersonate public sites to the devices that trust it.
-- The service can't read the CA key (`InaccessiblePaths=`).
+- The service can't read the CA key (`InaccessiblePaths=`, or a `/dev/null` mount in Docker).
 
 ### Client certificates
 
@@ -150,6 +150,8 @@ SystemCallArchitectures=native
 (User units support fewer sandbox options than system units; verify with `systemd-analyze --user security soloist`.)
 
 `soloist-hub.service` is stricter: `ProtectHome=tmpfs` with only the binary and the hub's data dir bound in (plus its config and the `soloist` binary, read-only; so no access to the Soloist API key), IPv4 sockets only, no capabilities and a syscall filter. Score on 2026-12-15: 1.6, against 8.0 for `soloist.service`. The gateway keeps that score. Search adds outgoing HTTPS to Spotify, which the sandbox already allowed.
+
+The Docker setup (`compose.yaml`) is the alternative to that unit: an unprivileged user, a read-only root filesystem, no capabilities, `no-new-privileges`, Docker's default syscall filter, and no mounts from the home directory except the `soloist` binary if you set it. The CA key is masked in the running hub; only the short-lived `cert` container, which has no network, can read it. Two things are weaker than in the unit: the container shares the host's network, so it can reach other loopback services (R1), and IPv6 sockets and `@privileged` calls are limited by Docker's defaults only. Publishing ports from a bridge network instead would mean exposing Soloist beyond loopback, and would break the local-client check for `admin`. Membership of the `docker` group amounts to root.
 
 **Stronger option for shared machines:** run Soloist as a dedicated system user (`soloist`) via a system unit, so other local users' browsers/processes can still reach loopback but not its data dir; combine with `IPAddressDeny=any` + `IPAddressAllow=` only if you can enumerate Spotify endpoints (usually impractical) — otherwise accept R1.
 

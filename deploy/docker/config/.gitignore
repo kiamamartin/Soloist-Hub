@@ -1,0 +1,3 @@
+# Your config.toml goes here and stays out of git.
+*
+!.gitignore

@@ -1,0 +1,16 @@
+# Allowlist: only what the image is built from, so local data and secrets
+# never reach the build.
+*
+!cmd
+!internal
+!web
+!go.mod
+!go.sum
+web/dist
+web/node_modules
+web/test-results
+**/.env*
+**/*.db*
+**/*.key
+**/*.p12
+**/*.pem

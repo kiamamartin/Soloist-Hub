@@ -24,6 +24,8 @@ Versions below were checked on **2026-12-14**; the lockfiles are the source of t
 
 Bun is the package manager and script runner for `web/`. Node LTS stays installed only because the Playwright test runner officially targets Node; everything else (`bun run dev`, `bun run build`, `bunx vitest`) runs under Bun.
 
+The `Dockerfile` uses the official `golang`, `oven/bun` and `debian` (trixie-slim) images, pinned by digest and kept current by Renovate. Only the Debian one ends up in the result, with `ca-certificates`, `openssl` (for `cert issue`) and `libatomic1` (Soloist needs it to print its build date). Keep the Go and Bun tags in step with `go.mod` and `tools/versions.env`.
+
 `go.mod` pins the toolchain so every machine and CI builds with the same patched compiler.
 
 ## 2. Go runtime dependencies (keep this list short)

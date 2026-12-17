@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The hub can run in Docker: `docker compose up -d --build`. Soloist itself still
+  runs on the host. See `deploy/docker/README.md`.
+
 ## 1.0.0 — 2026-12-15
 
 First release, listed by milestone, newest first.

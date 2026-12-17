@@ -112,6 +112,22 @@ jobs:
       - name: make e2e
         run: make e2e
 
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and start
+        run: |
+          set -euo pipefail
+          docker compose up -d --build
+          docker compose cp hub:/home/hub/.local/share/soloist-hub/tls/ca.crt ca.crt
+          curl --fail --silent --show-error --retry 5 --retry-connrefused --cacert ca.crt https://localhost:8443/api/v1/health
+
   secrets:
     name: gitleaks + osv-scanner + semgrep
     runs-on: ubuntu-latest

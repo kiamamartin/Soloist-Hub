@@ -1,0 +1,44 @@
+# Runs the hub next to a Soloist installed on this machine.
+# Setup: deploy/docker/README.md.
+name: soloist-hub
+
+x-hub: &hub
+  image: soloist-hub:local
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 128
+
+services:
+  # Creates the certificate, or renews it, on every `up`. Also the way to run
+  # `cert issue`: only this service can read the CA key.
+  cert:
+    <<: *hub
+    build: .
+    command: [cert, init]
+    network_mode: none
+    volumes:
+      - data:/home/hub/.local/share/soloist-hub
+      - ./deploy/docker/config:/home/hub/.config/soloist-hub:ro,z
+
+  hub:
+    <<: *hub
+    depends_on:
+      cert:
+        condition: service_completed_successfully
+    # Soloist listens on this machine's loopback only, and must stay there. The
+    # hub also tells local clients from remote ones by address, which published
+    # ports would hide. Its own address is `listen` in config.toml.
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - data:/home/hub/.local/share/soloist-hub
+      - /dev/null:/home/hub/.local/share/soloist-hub/tls/ca.key:ro
+      - ./deploy/docker/config:/home/hub/.config/soloist-hub:ro,z
+      - /etc/localtime:/etc/localtime:ro
+      # Optional, set in .env: shows when the Soloist build expires.
+      - ${SOLOIST_BIN:-/dev/null}:/home/hub/.local/bin/soloist:ro
+
+volumes:
+  data:

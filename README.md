@@ -31,7 +31,7 @@ browser, curl ──HTTPS :8443──────► soloist-hub ──► termi
 
 ## Requirements
 
-- Linux with systemd user units (developed on Fedora)
+- Linux with systemd user units (developed on Fedora), or with Docker for the hub
 - Soloist, installed and running: see [`deploy/systemd/README.md`](deploy/systemd/README.md).
   It needs Spotify Premium and is not distributed here.
 - `openssl`, only to issue client certificates
@@ -59,6 +59,21 @@ Then set up [Soloist](deploy/systemd/README.md#soloistservice-m0) and the
 SBOMs (`.spdx.json`) and SLSA provenance
 (`gh attestation verify "$FILE" --repo kiamamartin/Soloist-Hub`), and
 `make dist VERSION=…` at its tag rebuilds the same file, byte for byte.
+
+## Run it with Docker
+
+On Linux, the hub can run in a container next to a Soloist installed on the same
+machine:
+
+```bash
+git clone https://github.com/kiamamartin/Soloist-Hub.git
+cd Soloist-Hub
+docker compose up -d --build
+docker compose exec hub soloist-hub pair --name browser --scopes read,control,volume,search,admin
+```
+
+Certificates, configuration and updates:
+[`deploy/docker/README.md`](deploy/docker/README.md).
 
 ## Build from source
 
