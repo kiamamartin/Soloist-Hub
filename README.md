@@ -34,8 +34,8 @@ browser, curl ──HTTPS :8443──────► soloist-hub ──► termi
 - Linux with systemd user units (developed on Fedora), or with Docker for the hub
 - Soloist, installed and running: see [`deploy/systemd/README.md`](deploy/systemd/README.md).
   It needs Spotify Premium and is not distributed here.
-- `openssl`, only to issue client certificates
-- To build: Go (the pinned 1.27 toolchain is downloaded automatically) and
+- `openssl`, only to issue client certificates (included in the Docker image)
+- To build without Docker: Go (the pinned 1.27 toolchain is downloaded automatically) and
   Bun 1.4.5 ([how to install it](docs/dependencies_and_plugins.md#1-toolchains))
 
 ## Install a release
@@ -62,18 +62,36 @@ SBOMs (`.spdx.json`) and SLSA provenance
 
 ## Run it with Docker
 
-On Linux, the hub can run in a container next to a Soloist installed on the same
-machine:
+The hub can run in a container, on Linux with Docker Engine and the Compose
+plugin (not Docker Desktop). Soloist is not in the image, so first
+[install it on the same machine](deploy/systemd/README.md#soloistservice-m0).
+Don't run the hub's systemd service as well.
 
 ```bash
 git clone https://github.com/kiamamartin/Soloist-Hub.git
 cd Soloist-Hub
+echo "SOLOIST_BIN=$(readlink -f ~/.local/bin/soloist)" > .env   # optional: shows when Soloist expires
 docker compose up -d --build
+
+# the CA certificate, and a login code valid once within 5 minutes
+docker compose cp hub:/home/hub/.local/share/soloist-hub/tls/ca.crt .
 docker compose exec hub soloist-hub pair --name browser --scopes read,control,volume,search,admin
 ```
 
-Certificates, configuration and updates:
-[`deploy/docker/README.md`](deploy/docker/README.md).
+Import `ca.crt` into your browser as a certificate authority, open
+<https://localhost:8443> and enter the code.
+
+| In the rest of this README             | With Docker                                         |
+| -------------------------------------- | --------------------------------------------------- |
+| `./bin/soloist-hub …`                  | `docker compose exec hub soloist-hub …`             |
+| `cert init`, or restarting the service | `docker compose up -d --force-recreate`             |
+| `cert issue`                           | `docker compose run --rm cert cert issue …`         |
+| `~/.config/soloist-hub/config.toml`    | `deploy/docker/config/config.toml`                  |
+| `~/.local/share/soloist-hub/`          | The `soloist-hub_data` volume; `down -v` deletes it |
+| `doctor`                               | Not available: it checks the systemd setup          |
+
+To update, run `git pull` and `docker compose up -d --build`. Phone access,
+client certificates and the rest: [`deploy/docker/README.md`](deploy/docker/README.md).
 
 ## Build from source
 
